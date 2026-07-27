@@ -1,0 +1,12 @@
+{{define "error.html"}}
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Error {{.Status}}</title></head>
+<body>
+    <main>
+        <h1>{{.Status}}</h1>
+        <p>{{.Message}}</p>
+    </main>
+</body>
+</html>
+{{end}}

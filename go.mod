@@ -1,3 +1,3 @@
-module example.com/purego-hybrid-router
+module github.com/lemadane/master-router
 
 go 1.22

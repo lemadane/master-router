@@ -38,7 +38,7 @@ package main
 import (
     "net/http"
 
-    "example.com/purego-hybrid-router/router"
+    "github.com/lemadane/master-router/router"
 )
 
 type User struct {

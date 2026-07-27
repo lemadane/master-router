@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"os"
 
-	"example.com/purego-hybrid-router/router"
+	"github.com/lemadane/master-router/router"
 )
 
 type User struct {

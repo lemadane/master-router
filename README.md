@@ -1,4 +1,4 @@
-# Pure-Go Hybrid Router
+# MasterRouter is a Pure Go Hybrid Router
 
 A small `net/http`-compatible router for applications that serve:
 

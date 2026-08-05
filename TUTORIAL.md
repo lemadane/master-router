@@ -626,63 +626,416 @@ func (store *TodoStore) DeleteTodo(context *router.Context) error {
 
 ## 7. Step 5: PTEGo Template Engine Project (PTEGo CRUD)
 
-PTEGo can implement `router.Renderer` directly or through a small adapter.
+[PTEGo (Piped Template Engine for Go)](https://github.com/lemadane/piped-template-engine-in-go) is a pure Go, zero-dependency, AST-compile-cached template engine designed for high performance, goroutine-based streaming, and clean pipe directive syntax (`|directive|`).
 
-### PTEGo Adapter
+### PTEGo Overview & Unique Features
 
-```go
-type PTEGoEngine interface {
-	RenderString(templateName string, data any) (string, error)
-}
+- **Piped Directive Syntax (`|...|`)**: Intuitive pipe syntax replacing verbose template blocks.
+- **Output Modes**:
+  - `|expr|`: Automatic XSS HTML escaping.
+  - `|html expr|`: Raw unescaped HTML content.
+  - `|attr expr|`: Escaped attributes (`value="|attr user.Bio|"`).
+  - `|url expr|`: URL query param encoding.
+  - `|json expr|`: Safe JSON marshaling.
+- **Safe Traversal & Null Coalescing**: `|user?.Profile?.Name ?? 'Guest'|`
+- **Ternary Logic**: `|book.Available ? 'In Stock' : 'Out of Stock'|`
+- **Loops & Conditionals**: `|if ...| ... |else| ... |/if|`, `|each item in list| ... |separator|, |/separator| ... |else| No items |/each|`.
+- **Compile-Caching**: Compiles templates into an Abstract Syntax Tree (AST) once and caches them for fast execution.
+- **Goroutine Streaming**: `RenderStream(templateName, data)` streams output concurrently over an `io.Reader`.
 
-type PTEGoAdapter struct {
-	Engine PTEGoEngine
-}
+---
 
-func (adapter PTEGoAdapter) Render(writer io.Writer, templateName string, data any) error {
-	outputString, renderError := adapter.Engine.RenderString(templateName, data)
-	if renderError != nil {
-		return renderError
-	}
-	_, writeError := io.WriteString(writer, outputString)
-	return writeError
-}
+### Installing PTEGo
+
+```bash
+go get github.com/lemadane/piped-template-engine-in-go
 ```
 
-### Full PTEGo CRUD Example
+---
+
+### MasterRouter Adapter for PTEGo
+
+To plug `PTEGo` directly into MasterRouter's `router.Renderer` interface, create a simple adapter around `pte.Engine`:
 
 ```go
 package main
 
 import (
-	"fmt"
+	"io"
+
+	pte "github.com/lemadane/piped-template-engine-in-go"
+)
+
+type PTEGoAdapter struct {
+	Engine *pte.Engine
+}
+
+func (adapter PTEGoAdapter) Render(writer io.Writer, templateName string, data any) error {
+	return adapter.Engine.Render(writer, templateName, data)
+}
+```
+
+---
+
+### PTEGo Template Files (`.pte`)
+
+Create a templates folder (e.g. `./templates`) with your `.pte` view files:
+
+#### 1. `templates/books/list.pte`
+```pte
+<!DOCTYPE html>
+<html>
+<head>
+    <title>Book Library - PTEGo</title>
+    |css|
+        body { font-family: system-ui, sans-serif; margin: 2rem; }
+        .badge { padding: 4px 8px; border-radius: 4px; font-size: 0.8rem; }
+        .available { background: #d1fae5; color: #065f46; }
+        .unavailable { background: #fee2e2; color: #991b1b; }
+    |/css|
+</head>
+<body>
+    <h1>Book Library</h1>
+    <a href="/books/new">+ Add New Book</a>
+
+    <table border="1" cellpadding="8" cellspacing="0" style="margin-top: 1rem; width: 100%;">
+        <thead>
+            <tr>
+                <th>ID</th>
+                <th>Title</th>
+                <th>Author</th>
+                <th>Price</th>
+                <th>Status</th>
+                <th>Actions</th>
+            </tr>
+        </thead>
+        <tbody>
+            |each book in books|
+                <tr>
+                    <td>|book.ID|</td>
+                    <td><a href="/books/|url book.ID|">|book.Title|</a></td>
+                    <td>|book.Author|</td>
+                    <td>$|book.Price|</td>
+                    <td>
+                        <span class="badge |book.Available ? 'available' : 'unavailable'|">
+                            |book.Available ? 'In Stock' : 'Out of Stock'|
+                        </span>
+                    </td>
+                    <td>
+                        <a href="/books/|url book.ID|/edit">Edit</a> |
+                        <form method="POST" action="/books/|attr book.ID|/delete" style="display:inline;">
+                            <button type="submit" onclick="return confirm('Delete this book?')">Delete</button>
+                        </form>
+                    </td>
+                </tr>
+            |else|
+                <tr>
+                    <td colspan="6">No books found in library.</td>
+                </tr>
+            |/each|
+        </tbody>
+    </table>
+
+    |js|
+        console.log("PTEGo Book Library initialized.");
+    |/js|
+</body>
+</html>
+```
+
+#### 2. `templates/books/show.pte`
+```pte
+<!DOCTYPE html>
+<html>
+<head>
+    <title>|book.Title| - Details</title>
+</head>
+<body>
+    <h1>|book.Title|</h1>
+    <p><strong>Author:</strong> |book.Author|</p>
+    <p><strong>Price:</strong> $|book.Price|</p>
+    <p><strong>Status:</strong> |book.Available ? 'Available' : 'Unavailable'|</p>
+
+    <h3>JSON Metadata:</h3>
+    <pre>|json book|</pre>
+
+    <p>
+        <a href="/books/|url book.ID|/edit">Edit Book</a> |
+        <a href="/books">Back to Book List</a>
+    </p>
+</body>
+</html>
+```
+
+#### 3. `templates/books/form.pte`
+```pte
+<!DOCTYPE html>
+<html>
+<head>
+    <title>|isEdit ? 'Edit Book' : 'New Book'|</title>
+</head>
+<body>
+    <h1>|isEdit ? 'Edit Book' : 'Create New Book'|</h1>
+
+    <form method="POST">
+        <p>
+            <label>Title:</label><br/>
+            <input type="text" name="title" value="|attr book?.Title ?? ''|" required />
+        </p>
+        <p>
+            <label>Author:</label><br/>
+            <input type="text" name="author" value="|attr book?.Author ?? ''|" required />
+        </p>
+        <p>
+            <label>Price:</label><br/>
+            <input type="number" step="0.01" name="price" value="|book?.Price ?? 0.00|" required />
+        </p>
+        <p>
+            <label>
+                <input type="checkbox" name="available" value="true" |book?.Available ? 'checked' : ''| /> Available for loan
+            </label>
+        </p>
+        <p>
+            <button type="submit">|isEdit ? 'Update Book' : 'Save Book'|</button>
+            <a href="/books">Cancel</a>
+        </p>
+    </form>
+</body>
+</html>
+```
+
+---
+
+### Complete PTEGo CRUD Web Application (`main.go`)
+
+```go
+package main
+
+import (
 	"io"
 	"log"
 	"net/http"
+	"sync"
 
+	pte "github.com/lemadane/piped-template-engine-in-go"
 	"github.com/lemadane/master-router/router"
 )
 
-// Mock PTEGo engine implementation for demonstration
-type MockPTEGoEngine struct{}
+// Book Model
+type Book struct {
+	ID        string  `json:"id"`
+	Title     string  `json:"title"`
+	Author    string  `json:"author"`
+	Price     float64 `json:"price"`
+	Available bool    `json:"available"`
+}
 
-func (engine MockPTEGoEngine) RenderString(templateName string, data any) (string, error) {
-	return fmt.Sprintf("<html><body><h1>PTEGo View: %s</h1><pre>%+v</pre></body></html>", templateName, data), nil
+// Form DTO
+type BookForm struct {
+	Title     string  `form:"title" validate:"required,min=2"`
+	Author    string  `form:"author" validate:"required,min=2"`
+	Price     float64 `form:"price" validate:"required,min=0.01"`
+	Available bool    `form:"available"`
+}
+
+// Book Store Repository
+type BookStore struct {
+	mu    sync.RWMutex
+	books map[string]Book
+}
+
+// MasterRouter Renderer Adapter for PTEGo
+type PTEGoAdapter struct {
+	Engine *pte.Engine
+}
+
+func (adapter PTEGoAdapter) Render(writer io.Writer, templateName string, data any) error {
+	return adapter.Engine.Render(writer, templateName, data)
 }
 
 func main() {
+	// Initialize PTEGo AST Compile-Cached Engine pointing to templates folder
+	pteEngine := pte.NewEngine("./templates")
+
+	// Sample Repository Data
+	store := &BookStore{
+		books: map[string]Book{
+			"bk-1": {ID: "bk-1", Title: "The Go Programming Language", Author: "Alan A. A. Donovan", Price: 39.99, Available: true},
+			"bk-2": {ID: "bk-2", Title: "Distributed Services in Go", Author: "Travis Reeder", Price: 29.99, Available: false},
+		},
+	}
+
+	// Configure MasterRouter with PTEGo Adapter
 	configuration := router.DefaultConfig()
-	configuration.Renderer = PTEGoAdapter{Engine: MockPTEGoEngine{}}
+	configuration.Renderer = PTEGoAdapter{Engine: pteEngine}
 
 	application := router.New(configuration)
 
-	application.MVC(http.MethodGet, "/dashboard", func(context *router.Context) error {
-		dashboardData := map[string]string{"user": "Lemuel", "role": "Administrator"}
-		return context.Respond(http.StatusOK, "dashboard.pte", dashboardData)
-	})
+	// Apply standard security and access log middleware
+	application.Use(
+		router.RequestID("X-Request-ID"),
+		router.AccessLog(nil),
+		router.SecurityHeaders(router.DefaultSecurityHeaders()),
+	)
 
-	log.Println("PTEGo Application running at http://localhost:8080/dashboard")
+	// Register MVC Routes
+	application.MVC(http.MethodGet, "/books", store.ListBooks)
+	application.MVC(http.MethodGet, "/books/new", store.NewBookForm)
+	application.MVC(http.MethodPost, "/books/new", store.CreateBook)
+	application.MVC(http.MethodGet, "/books/{id}", store.GetBook)
+	application.MVC(http.MethodGet, "/books/{id}/edit", store.EditBookForm)
+	application.MVC(http.MethodPost, "/books/{id}/edit", store.UpdateBook)
+	application.MVC(http.MethodPost, "/books/{id}/delete", store.DeleteBook)
+
+	// Low-latency streaming route using PTEGo RenderStream
+	application.Auto(http.MethodGet, "/books/{id}/stream", store.StreamBookDetails)
+
+	log.Println("PTEGo Book Manager running at http://localhost:8080/books")
 	log.Fatal(application.Run(":8080"))
+}
+
+// READ (LIST)
+func (store *BookStore) ListBooks(context *router.Context) error {
+	store.mu.RLock()
+	defer store.mu.RUnlock()
+
+	var bookList []Book
+	for _, book := range store.books {
+		bookList = append(bookList, book)
+	}
+
+	viewData := map[string]any{
+		"books": bookList,
+	}
+	return context.View(http.StatusOK, "books/list", viewData)
+}
+
+// CREATE FORM
+func (store *BookStore) NewBookForm(context *router.Context) error {
+	viewData := map[string]any{
+		"isEdit": false,
+		"book":   Book{Available: true},
+	}
+	return context.View(http.StatusOK, "books/form", viewData)
+}
+
+// CREATE ACTION
+func (store *BookStore) CreateBook(context *router.Context) error {
+	var form BookForm
+	if bindError := context.Bind(&form); bindError != nil {
+		return bindError
+	}
+
+	store.mu.Lock()
+	newID := "bk-" + string(rune(len(store.books)+1+'0'))
+	book := Book{
+		ID:        newID,
+		Title:     form.Title,
+		Author:    form.Author,
+		Price:     form.Price,
+		Available: form.Available,
+	}
+	store.books[newID] = book
+	store.mu.Unlock()
+
+	return context.Redirect(http.StatusSeeOther, "/books/"+newID)
+}
+
+// READ (ONE)
+func (store *BookStore) GetBook(context *router.Context) error {
+	bookID := context.PathParameter("id")
+
+	store.mu.RLock()
+	book, bookExists := store.books[bookID]
+	store.mu.RUnlock()
+
+	if !bookExists {
+		return router.NewHTTPError(http.StatusNotFound, "Book not found", nil)
+	}
+
+	viewData := map[string]any{
+		"book": book,
+	}
+	return context.View(http.StatusOK, "books/show", viewData)
+}
+
+// EDIT FORM
+func (store *BookStore) EditBookForm(context *router.Context) error {
+	bookID := context.PathParameter("id")
+
+	store.mu.RLock()
+	book, bookExists := store.books[bookID]
+	store.mu.RUnlock()
+
+	if !bookExists {
+		return router.NewHTTPError(http.StatusNotFound, "Book not found", nil)
+	}
+
+	viewData := map[string]any{
+		"isEdit": true,
+		"book":   book,
+	}
+	return context.View(http.StatusOK, "books/form", viewData)
+}
+
+// UPDATE ACTION
+func (store *BookStore) UpdateBook(context *router.Context) error {
+	bookID := context.PathParameter("id")
+
+	var form BookForm
+	if bindError := context.Bind(&form); bindError != nil {
+		return bindError
+	}
+
+	store.mu.Lock()
+	defer store.mu.Unlock()
+
+	book, bookExists := store.books[bookID]
+	if !bookExists {
+		return router.NewHTTPError(http.StatusNotFound, "Book not found", nil)
+	}
+
+	book.Title = form.Title
+	book.Author = form.Author
+	book.Price = form.Price
+	book.Available = form.Available
+
+	store.books[bookID] = book
+	return context.Redirect(http.StatusSeeOther, "/books/"+bookID)
+}
+
+// DELETE ACTION
+func (store *BookStore) DeleteBook(context *router.Context) error {
+	bookID := context.PathParameter("id")
+
+	store.mu.Lock()
+	delete(store.books, bookID)
+	store.mu.Unlock()
+
+	return context.Redirect(http.StatusSeeOther, "/books")
+}
+
+// ASYNCHRONOUS STREAMING ROUTE (Low TTFB)
+func (store *BookStore) StreamBookDetails(context *router.Context) error {
+	bookID := context.PathParameter("id")
+
+	store.mu.RLock()
+	book, bookExists := store.books[bookID]
+	store.mu.RUnlock()
+
+	if !bookExists {
+		return router.NewHTTPError(http.StatusNotFound, "Book not found", nil)
+	}
+
+	context.Writer.Header().Set("Content-Type", "text/html; charset=utf-8")
+	context.Writer.WriteHeader(http.StatusOK)
+
+	// Stream compiled HTML bytes concurrently via io.Pipe
+	adapter := context.Renderer.(PTEGoAdapter)
+	streamReader := adapter.Engine.RenderStream("books/show", map[string]any{"book": book})
+
+	_, writeError := io.Copy(context.Writer, streamReader)
+	return writeError
 }
 ```
 

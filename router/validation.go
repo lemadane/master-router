@@ -16,118 +16,118 @@ type ValidationError struct {
 	Message string
 }
 
-func (e ValidationError) Error() string {
-	return e.Field + ": " + e.Message
+func (validationError ValidationError) Error() string {
+	return validationError.Field + ": " + validationError.Message
 }
 
 type ValidationErrors []ValidationError
 
-func (e ValidationErrors) Error() string {
-	if len(e) == 0 {
+func (validationErrors ValidationErrors) Error() string {
+	if len(validationErrors) == 0 {
 		return "validation failed"
 	}
-	messages := make([]string, 0, len(e))
-	for _, item := range e {
-		messages = append(messages, item.Error())
+	errorMessages := make([]string, 0, len(validationErrors))
+	for _, validationErrorItem := range validationErrors {
+		errorMessages = append(errorMessages, validationErrorItem.Error())
 	}
-	return strings.Join(messages, "; ")
+	return strings.Join(errorMessages, "; ")
 }
 
 type TagValidator struct{}
 
 func NewTagValidator() *TagValidator { return &TagValidator{} }
 
-func (v *TagValidator) Validate(value any) error {
-	if value == nil {
+func (tagValidator *TagValidator) Validate(targetValue any) error {
+	if targetValue == nil {
 		return ValidationErrors{{Field: "request", Rule: "required", Message: "is required"}}
 	}
 
-	reflected := reflect.ValueOf(value)
-	for reflected.Kind() == reflect.Pointer {
-		if reflected.IsNil() {
+	reflectedValue := reflect.ValueOf(targetValue)
+	for reflectedValue.Kind() == reflect.Pointer {
+		if reflectedValue.IsNil() {
 			return ValidationErrors{{Field: "request", Rule: "required", Message: "is required"}}
 		}
-		reflected = reflected.Elem()
+		reflectedValue = reflectedValue.Elem()
 	}
 
-	if reflected.Kind() != reflect.Struct {
+	if reflectedValue.Kind() != reflect.Struct {
 		return nil
 	}
 
-	var result ValidationErrors
-	validateStruct(reflected, "", &result)
-	if len(result) > 0 {
-		return result
+	var validationErrors ValidationErrors
+	validateStructFields(reflectedValue, "", &validationErrors)
+	if len(validationErrors) > 0 {
+		return validationErrors
 	}
 	return nil
 }
 
-func validateStruct(value reflect.Value, prefix string, result *ValidationErrors) {
-	typ := value.Type()
+func validateStructFields(targetValue reflect.Value, fieldPrefix string, validationErrors *ValidationErrors) {
+	structType := targetValue.Type()
 
-	for i := 0; i < value.NumField(); i++ {
-		fieldType := typ.Field(i)
-		if fieldType.PkgPath != "" { // unexported
+	for fieldIndex := 0; fieldIndex < targetValue.NumField(); fieldIndex++ {
+		structField := structType.Field(fieldIndex)
+		if structField.PkgPath != "" { // unexported
 			continue
 		}
 
-		fieldValue := value.Field(i)
-		fieldName := publicFieldName(fieldType)
-		if prefix != "" {
-			fieldName = prefix + "." + fieldName
+		fieldValue := targetValue.Field(fieldIndex)
+		fieldName := publicFieldName(structField)
+		if fieldPrefix != "" {
+			fieldName = fieldPrefix + "." + fieldName
 		}
 
-		if fieldType.Anonymous && indirectKind(fieldValue) == reflect.Struct {
-			nested := indirectValue(fieldValue)
-			if nested.IsValid() {
-				validateStruct(nested, prefix, result)
+		if structField.Anonymous && indirectKind(fieldValue) == reflect.Struct {
+			nestedValue := indirectValue(fieldValue)
+			if nestedValue.IsValid() {
+				validateStructFields(nestedValue, fieldPrefix, validationErrors)
 			}
 			continue
 		}
 
-		rules := strings.Split(fieldType.Tag.Get("validate"), ",")
-		skipNested := false
-		for _, rawRule := range rules {
-			rawRule = strings.TrimSpace(rawRule)
-			if rawRule == "" || rawRule == "-" {
+		validationRules := strings.Split(structField.Tag.Get("validate"), ",")
+		shouldSkipNested := false
+		for _, rawValidationRule := range validationRules {
+			rawValidationRule = strings.TrimSpace(rawValidationRule)
+			if rawValidationRule == "" || rawValidationRule == "-" {
 				continue
 			}
-			if rawRule == "omitempty" && isEmptyValue(fieldValue) {
-				skipNested = true
+			if rawValidationRule == "omitempty" && isEmptyValue(fieldValue) {
+				shouldSkipNested = true
 				break
 			}
-			name, parameter, _ := strings.Cut(rawRule, "=")
-			if message := validateRule(fieldValue, name, parameter); message != "" {
-				*result = append(*result, ValidationError{
+			ruleName, ruleParameter, _ := strings.Cut(rawValidationRule, "=")
+			if ruleErrorMessage := validateRuleCondition(fieldValue, ruleName, ruleParameter); ruleErrorMessage != "" {
+				*validationErrors = append(*validationErrors, ValidationError{
 					Field:   fieldName,
-					Rule:    name,
-					Message: message,
+					Rule:    ruleName,
+					Message: ruleErrorMessage,
 				})
 			}
 		}
 
-		if skipNested {
+		if shouldSkipNested {
 			continue
 		}
 
-		nested := indirectValue(fieldValue)
-		if nested.IsValid() {
-			if nested.Kind() == reflect.Struct && nested.Type() != reflect.TypeOf(mail.Address{}) {
-				validateStruct(nested, fieldName, result)
-			} else if nested.Kind() == reflect.Slice || nested.Kind() == reflect.Array {
-				for idx := 0; idx < nested.Len(); idx++ {
-					elem := indirectValue(nested.Index(idx))
-					if elem.IsValid() && elem.Kind() == reflect.Struct &&
-						elem.Type() != reflect.TypeOf(mail.Address{}) {
-						validateStruct(elem, fmt.Sprintf("%s[%d]", fieldName, idx), result)
+		nestedValue := indirectValue(fieldValue)
+		if nestedValue.IsValid() {
+			if nestedValue.Kind() == reflect.Struct && nestedValue.Type() != reflect.TypeOf(mail.Address{}) {
+				validateStructFields(nestedValue, fieldName, validationErrors)
+			} else if nestedValue.Kind() == reflect.Slice || nestedValue.Kind() == reflect.Array {
+				for sliceIndex := 0; sliceIndex < nestedValue.Len(); sliceIndex++ {
+					elementValue := indirectValue(nestedValue.Index(sliceIndex))
+					if elementValue.IsValid() && elementValue.Kind() == reflect.Struct &&
+						elementValue.Type() != reflect.TypeOf(mail.Address{}) {
+						validateStructFields(elementValue, fmt.Sprintf("%s[%d]", fieldName, sliceIndex), validationErrors)
 					}
 				}
-			} else if nested.Kind() == reflect.Map {
-				for _, key := range nested.MapKeys() {
-					elem := indirectValue(nested.MapIndex(key))
-					if elem.IsValid() && elem.Kind() == reflect.Struct &&
-						elem.Type() != reflect.TypeOf(mail.Address{}) {
-						validateStruct(elem, fmt.Sprintf("%s[%v]", fieldName, key.Interface()), result)
+			} else if nestedValue.Kind() == reflect.Map {
+				for _, mapKey := range nestedValue.MapKeys() {
+					elementValue := indirectValue(nestedValue.MapIndex(mapKey))
+					if elementValue.IsValid() && elementValue.Kind() == reflect.Struct &&
+						elementValue.Type() != reflect.TypeOf(mail.Address{}) {
+						validateStructFields(elementValue, fmt.Sprintf("%s[%v]", fieldName, mapKey.Interface()), validationErrors)
 					}
 				}
 			}
@@ -135,178 +135,178 @@ func validateStruct(value reflect.Value, prefix string, result *ValidationErrors
 	}
 }
 
-func validateRule(value reflect.Value, rule, parameter string) string {
-	switch rule {
+func validateRuleCondition(targetValue reflect.Value, ruleName, ruleParameter string) string {
+	switch ruleName {
 	case "required":
-		if isEmptyValue(value) {
+		if isEmptyValue(targetValue) {
 			return "is required"
 		}
 	case "min":
-		expected, err := strconv.ParseFloat(parameter, 64)
-		if err != nil {
+		expectedLimit, parseError := strconv.ParseFloat(ruleParameter, 64)
+		if parseError != nil {
 			return "has an invalid min rule"
 		}
-		if !meetsMin(value, expected) {
-			return "must be at least " + parameter
+		if !meetsMinimum(targetValue, expectedLimit) {
+			return "must be at least " + ruleParameter
 		}
 	case "max":
-		expected, err := strconv.ParseFloat(parameter, 64)
-		if err != nil {
+		expectedLimit, parseError := strconv.ParseFloat(ruleParameter, 64)
+		if parseError != nil {
 			return "has an invalid max rule"
 		}
-		if !meetsMax(value, expected) {
-			return "must be at most " + parameter
+		if !meetsMaximum(targetValue, expectedLimit) {
+			return "must be at most " + ruleParameter
 		}
 	case "len":
-		expected, err := strconv.Atoi(parameter)
-		if err != nil {
+		expectedLength, parseError := strconv.Atoi(ruleParameter)
+		if parseError != nil {
 			return "has an invalid len rule"
 		}
-		if collectionLength(value) != expected {
-			return "must have length " + parameter
+		if collectionLength(targetValue) != expectedLength {
+			return "must have length " + ruleParameter
 		}
 	case "email":
-		text, ok := stringValue(value)
-		if !ok || text == "" {
+		stringValue, isString := extractStringValue(targetValue)
+		if !isString || stringValue == "" {
 			return "must be a valid email address"
 		}
-		address, err := mail.ParseAddress(text)
-		if err != nil || address.Address != text || !strings.Contains(text, "@") {
+		parsedAddress, parseError := mail.ParseAddress(stringValue)
+		if parseError != nil || parsedAddress.Address != stringValue || !strings.Contains(stringValue, "@") {
 			return "must be a valid email address"
 		}
 	case "uuid":
-		text, ok := stringValue(value)
-		if !ok || !uuidPattern.MatchString(text) {
+		stringValue, isString := extractStringValue(targetValue)
+		if !isString || !uuidPattern.MatchString(stringValue) {
 			return "must be a valid UUID"
 		}
 	case "oneof":
-		text, ok := stringValue(value)
-		if !ok {
-			return "must be one of: " + parameter
+		stringValue, isString := extractStringValue(targetValue)
+		if !isString {
+			return "must be one of: " + ruleParameter
 		}
-		for _, allowed := range strings.Fields(parameter) {
-			if text == allowed {
+		for _, allowedOption := range strings.Fields(ruleParameter) {
+			if stringValue == allowedOption {
 				return ""
 			}
 		}
-		return "must be one of: " + parameter
+		return "must be one of: " + ruleParameter
 	default:
-		return "uses unsupported validation rule " + rule
+		return "uses unsupported validation rule " + ruleName
 	}
 	return ""
 }
 
 var uuidPattern = regexp.MustCompile(`(?i)^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
 
-func publicFieldName(field reflect.StructField) string {
+func publicFieldName(structField reflect.StructField) string {
 	for _, tagName := range []string{"json", "form", "query"} {
-		tag := strings.Split(field.Tag.Get(tagName), ",")[0]
-		if tag != "" && tag != "-" {
-			return tag
+		tagValue := strings.Split(structField.Tag.Get(tagName), ",")[0]
+		if tagValue != "" && tagValue != "-" {
+			return tagValue
 		}
 	}
-	return field.Name
+	return structField.Name
 }
 
-func indirectValue(value reflect.Value) reflect.Value {
-	for value.IsValid() && (value.Kind() == reflect.Pointer || value.Kind() == reflect.Interface) {
-		if value.IsNil() {
+func indirectValue(targetValue reflect.Value) reflect.Value {
+	for targetValue.IsValid() && (targetValue.Kind() == reflect.Pointer || targetValue.Kind() == reflect.Interface) {
+		if targetValue.IsNil() {
 			return reflect.Value{}
 		}
-		value = value.Elem()
+		targetValue = targetValue.Elem()
 	}
-	return value
+	return targetValue
 }
 
-func indirectKind(value reflect.Value) reflect.Kind {
-	value = indirectValue(value)
-	if !value.IsValid() {
+func indirectKind(targetValue reflect.Value) reflect.Kind {
+	targetValue = indirectValue(targetValue)
+	if !targetValue.IsValid() {
 		return reflect.Invalid
 	}
-	return value.Kind()
+	return targetValue.Kind()
 }
 
-func isEmptyValue(value reflect.Value) bool {
-	if !value.IsValid() {
+func isEmptyValue(targetValue reflect.Value) bool {
+	if !targetValue.IsValid() {
 		return true
 	}
-	switch value.Kind() {
+	switch targetValue.Kind() {
 	case reflect.Array:
-		return value.IsZero()
+		return targetValue.IsZero()
 	case reflect.Map, reflect.Slice, reflect.String:
-		return value.Len() == 0
+		return targetValue.Len() == 0
 	case reflect.Bool:
-		return !value.Bool()
+		return !targetValue.Bool()
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return value.Int() == 0
+		return targetValue.Int() == 0
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return value.Uint() == 0
+		return targetValue.Uint() == 0
 	case reflect.Float32, reflect.Float64:
-		return value.Float() == 0
+		return targetValue.Float() == 0
 	case reflect.Interface, reflect.Pointer:
-		return value.IsNil()
+		return targetValue.IsNil()
 	case reflect.Struct:
-		return value.IsZero()
+		return targetValue.IsZero()
 	}
 	return false
 }
 
-func collectionLength(value reflect.Value) int {
-	value = indirectValue(value)
-	if !value.IsValid() {
+func collectionLength(targetValue reflect.Value) int {
+	targetValue = indirectValue(targetValue)
+	if !targetValue.IsValid() {
 		return 0
 	}
-	switch value.Kind() {
+	switch targetValue.Kind() {
 	case reflect.String:
-		return utf8.RuneCountInString(value.String())
+		return utf8.RuneCountInString(targetValue.String())
 	case reflect.Array, reflect.Slice, reflect.Map:
-		return value.Len()
+		return targetValue.Len()
 	default:
 		return -1
 	}
 }
 
-func stringValue(value reflect.Value) (string, bool) {
-	value = indirectValue(value)
-	if !value.IsValid() || value.Kind() != reflect.String {
+func extractStringValue(targetValue reflect.Value) (string, bool) {
+	targetValue = indirectValue(targetValue)
+	if !targetValue.IsValid() || targetValue.Kind() != reflect.String {
 		return "", false
 	}
-	return value.String(), true
+	return targetValue.String(), true
 }
 
-func numericValue(value reflect.Value) (float64, bool) {
-	value = indirectValue(value)
-	if !value.IsValid() {
+func extractNumericValue(targetValue reflect.Value) (float64, bool) {
+	targetValue = indirectValue(targetValue)
+	if !targetValue.IsValid() {
 		return 0, false
 	}
-	switch value.Kind() {
+	switch targetValue.Kind() {
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		return float64(value.Int()), true
+		return float64(targetValue.Int()), true
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64, reflect.Uintptr:
-		return float64(value.Uint()), true
+		return float64(targetValue.Uint()), true
 	case reflect.Float32, reflect.Float64:
-		return value.Float(), true
+		return targetValue.Float(), true
 	default:
 		return 0, false
 	}
 }
 
-func meetsMin(value reflect.Value, expected float64) bool {
-	if number, ok := numericValue(value); ok {
-		return number >= expected
+func meetsMinimum(targetValue reflect.Value, expectedLimit float64) bool {
+	if numericValue, isNumeric := extractNumericValue(targetValue); isNumeric {
+		return numericValue >= expectedLimit
 	}
-	length := collectionLength(value)
-	return length >= 0 && float64(length) >= expected
+	collectionLengthValue := collectionLength(targetValue)
+	return collectionLengthValue >= 0 && float64(collectionLengthValue) >= expectedLimit
 }
 
-func meetsMax(value reflect.Value, expected float64) bool {
-	if number, ok := numericValue(value); ok {
-		return number <= expected
+func meetsMaximum(targetValue reflect.Value, expectedLimit float64) bool {
+	if numericValue, isNumeric := extractNumericValue(targetValue); isNumeric {
+		return numericValue <= expectedLimit
 	}
-	length := collectionLength(value)
-	return length >= 0 && float64(length) <= expected
+	collectionLengthValue := collectionLength(targetValue)
+	return collectionLengthValue >= 0 && float64(collectionLengthValue) <= expectedLimit
 }
 
-func validationMessage(field string, err error) error {
-	return fmt.Errorf("validate %s: %w", field, err)
+func formatValidationMessage(fieldName string, validationError error) error {
+	return fmt.Errorf("validate %s: %w", fieldName, validationError)
 }

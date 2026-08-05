@@ -10,7 +10,7 @@ import (
 // Renderer lets the router render MVC responses without depending on a
 // particular template engine. PTEGo can implement this interface directly.
 type Renderer interface {
-	Render(w io.Writer, templateName string, data any) error
+	Render(writer io.Writer, templateName string, data any) error
 }
 
 // HandlerFunc is the application handler signature.
@@ -45,17 +45,17 @@ const (
 // Validator is intentionally small so applications can replace the built-in
 // tag validator while keeping the router free of third-party dependencies.
 type Validator interface {
-	Validate(value any) error
+	Validate(targetValue any) error
 }
 
 // ErrorHandler converts application errors into HTTP responses.
 type ErrorHandler func(*Context, error)
 
 // MethodNotAllowedHandler handles requests whose path exists but method does not.
-type MethodNotAllowedHandler func(http.ResponseWriter, *http.Request, []string)
+type MethodNotAllowedHandler func(responseWriter http.ResponseWriter, request *http.Request, allowedMethods []string)
 
 // NotFoundHandler handles unmatched routes.
-type NotFoundHandler func(http.ResponseWriter, *http.Request)
+type NotFoundHandler func(responseWriter http.ResponseWriter, request *http.Request)
 
 // Config controls router behavior.
 type Config struct {

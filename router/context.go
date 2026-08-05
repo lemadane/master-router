@@ -25,191 +25,191 @@ type Context struct {
 	response *responseWriter
 }
 
-func (c *Context) Param(name string) string {
-	return c.Request.PathValue(name)
+func (context *Context) PathParameter(parameterName string) string {
+	return context.Request.PathValue(parameterName)
 }
 
-func (c *Context) Query(name string) string {
-	return c.Request.URL.Query().Get(name)
+func (context *Context) Query(parameterName string) string {
+	return context.Request.URL.Query().Get(parameterName)
 }
 
-func (c *Context) FormValue(name string) string {
-	return c.Request.FormValue(name)
+func (context *Context) FormValue(parameterName string) string {
+	return context.Request.FormValue(parameterName)
 }
 
-func (c *Context) IsHTMX() bool {
-	c.Writer.Header().Add("Vary", "HX-Request")
-	return strings.EqualFold(c.Request.Header.Get("HX-Request"), "true")
+func (context *Context) IsHTMX() bool {
+	context.Writer.Header().Add("Vary", "HX-Request")
+	return strings.EqualFold(context.Request.Header.Get("HX-Request"), "true")
 }
 
-func (c *Context) IsBoostedHTMX() bool {
-	c.Writer.Header().Add("Vary", "HX-Boosted")
-	return strings.EqualFold(c.Request.Header.Get("HX-Boosted"), "true")
+func (context *Context) IsBoostedHTMX() bool {
+	context.Writer.Header().Add("Vary", "HX-Boosted")
+	return strings.EqualFold(context.Request.Header.Get("HX-Boosted"), "true")
 }
 
 // HXTrigger sets the HX-Trigger response header.
-func (c *Context) HXTrigger(event string) {
-	c.Writer.Header().Set("HX-Trigger", event)
+func (context *Context) HXTrigger(eventName string) {
+	context.Writer.Header().Set("HX-Trigger", eventName)
 }
 
 // HXTriggerJSON sets the HX-Trigger response header using a JSON-encoded value.
-func (c *Context) HXTriggerJSON(events any) error {
-	data, err := json.Marshal(events)
-	if err != nil {
-		return err
+func (context *Context) HXTriggerJSON(eventData any) error {
+	encodedData, marshalError := json.Marshal(eventData)
+	if marshalError != nil {
+		return marshalError
 	}
-	c.Writer.Header().Set("HX-Trigger", string(data))
+	context.Writer.Header().Set("HX-Trigger", string(encodedData))
 	return nil
 }
 
 // HXTriggerAfterSettle sets the HX-Trigger-After-Settle response header.
-func (c *Context) HXTriggerAfterSettle(event string) {
-	c.Writer.Header().Set("HX-Trigger-After-Settle", event)
+func (context *Context) HXTriggerAfterSettle(eventName string) {
+	context.Writer.Header().Set("HX-Trigger-After-Settle", eventName)
 }
 
 // HXTriggerAfterSettleJSON sets the HX-Trigger-After-Settle response header using a JSON-encoded value.
-func (c *Context) HXTriggerAfterSettleJSON(events any) error {
-	data, err := json.Marshal(events)
-	if err != nil {
-		return err
+func (context *Context) HXTriggerAfterSettleJSON(eventData any) error {
+	encodedData, marshalError := json.Marshal(eventData)
+	if marshalError != nil {
+		return marshalError
 	}
-	c.Writer.Header().Set("HX-Trigger-After-Settle", string(data))
+	context.Writer.Header().Set("HX-Trigger-After-Settle", string(encodedData))
 	return nil
 }
 
 // HXTriggerAfterSwap sets the HX-Trigger-After-Swap response header.
-func (c *Context) HXTriggerAfterSwap(event string) {
-	c.Writer.Header().Set("HX-Trigger-After-Swap", event)
+func (context *Context) HXTriggerAfterSwap(eventName string) {
+	context.Writer.Header().Set("HX-Trigger-After-Swap", eventName)
 }
 
 // HXTriggerAfterSwapJSON sets the HX-Trigger-After-Swap response header using a JSON-encoded value.
-func (c *Context) HXTriggerAfterSwapJSON(events any) error {
-	data, err := json.Marshal(events)
-	if err != nil {
-		return err
+func (context *Context) HXTriggerAfterSwapJSON(eventData any) error {
+	encodedData, marshalError := json.Marshal(eventData)
+	if marshalError != nil {
+		return marshalError
 	}
-	c.Writer.Header().Set("HX-Trigger-After-Swap", string(data))
+	context.Writer.Header().Set("HX-Trigger-After-Swap", string(encodedData))
 	return nil
 }
 
 // HXRefresh sets the HX-Refresh response header to trigger a full page refresh.
-func (c *Context) HXRefresh() {
-	c.Writer.Header().Set("HX-Refresh", "true")
+func (context *Context) HXRefresh() {
+	context.Writer.Header().Set("HX-Refresh", "true")
 }
 
 // HXPushURL sets the HX-Push-Url response header to push a new URL into history.
-func (c *Context) HXPushURL(url string) {
-	c.Writer.Header().Set("HX-Push-Url", url)
+func (context *Context) HXPushURL(targetURL string) {
+	context.Writer.Header().Set("HX-Push-Url", targetURL)
 }
 
 // HXReplaceURL sets the HX-Replace-Url response header to replace the current URL in history.
-func (c *Context) HXReplaceURL(url string) {
-	c.Writer.Header().Set("HX-Replace-Url", url)
+func (context *Context) HXReplaceURL(targetURL string) {
+	context.Writer.Header().Set("HX-Replace-Url", targetURL)
 }
 
 // HXReswap sets the HX-Reswap response header to control how the response is swapped.
-func (c *Context) HXReswap(swap string) {
-	c.Writer.Header().Set("HX-Reswap", swap)
+func (context *Context) HXReswap(swapOption string) {
+	context.Writer.Header().Set("HX-Reswap", swapOption)
 }
 
 // HXRetarget sets the HX-Retarget response header to update the target element.
-func (c *Context) HXRetarget(target string) {
-	c.Writer.Header().Set("HX-Retarget", target)
+func (context *Context) HXRetarget(targetElement string) {
+	context.Writer.Header().Set("HX-Retarget", targetElement)
 }
 
 // HXReselect sets the HX-Reselect response header to choose a specific part of the response.
-func (c *Context) HXReselect(selector string) {
-	c.Writer.Header().Set("HX-Reselect", selector)
+func (context *Context) HXReselect(targetSelector string) {
+	context.Writer.Header().Set("HX-Reselect", targetSelector)
 }
 
 // HXLocation sets the HX-Location response header to trigger a client-side redirect.
-func (c *Context) HXLocation(location string) {
-	c.Writer.Header().Set("HX-Location", location)
+func (context *Context) HXLocation(locationURL string) {
+	context.Writer.Header().Set("HX-Location", locationURL)
 }
 
 // HXLocationJSON sets the HX-Location response header with options using a JSON-encoded value.
-func (c *Context) HXLocationJSON(location any) error {
-	data, err := json.Marshal(location)
-	if err != nil {
-		return err
+func (context *Context) HXLocationJSON(locationData any) error {
+	encodedData, marshalError := json.Marshal(locationData)
+	if marshalError != nil {
+		return marshalError
 	}
-	c.Writer.Header().Set("HX-Location", string(data))
+	context.Writer.Header().Set("HX-Location", string(encodedData))
 	return nil
 }
 
-func (c *Context) Committed() bool {
-	return c.response != nil && c.response.committed
+func (context *Context) Committed() bool {
+	return context.response != nil && context.response.committed
 }
 
-func (c *Context) Status() int {
-	if c.response == nil {
+func (context *Context) Status() int {
+	if context.response == nil {
 		return http.StatusOK
 	}
-	return c.response.status
+	return context.response.status
 }
 
-func (c *Context) JSON(status int, value any) error {
-	var buffer bytes.Buffer
-	encoder := json.NewEncoder(&buffer)
-	encoder.SetEscapeHTML(false)
-	if err := encoder.Encode(value); err != nil {
-		return fmt.Errorf("encode JSON response: %w", err)
+func (context *Context) JSON(statusCode int, responseValue any) error {
+	var responseBuffer bytes.Buffer
+	jsonEncoder := json.NewEncoder(&responseBuffer)
+	jsonEncoder.SetEscapeHTML(false)
+	if encodeError := jsonEncoder.Encode(responseValue); encodeError != nil {
+		return fmt.Errorf("encode JSON response: %w", encodeError)
 	}
-	return c.write(status, "application/json; charset=utf-8", buffer.Bytes())
+	return context.writeResponse(statusCode, "application/json; charset=utf-8", responseBuffer.Bytes())
 }
 
-func (c *Context) View(status int, templateName string, data any) error {
-	if c.Renderer == nil {
+func (context *Context) View(statusCode int, templateName string, templateData any) error {
+	if context.Renderer == nil {
 		return errors.New("no HTML renderer is configured")
 	}
 
-	var buffer bytes.Buffer
-	if err := c.Renderer.Render(&buffer, templateName, data); err != nil {
-		return fmt.Errorf("render template %q: %w", templateName, err)
+	var responseBuffer bytes.Buffer
+	if renderError := context.Renderer.Render(&responseBuffer, templateName, templateData); renderError != nil {
+		return fmt.Errorf("render template %q: %w", templateName, renderError)
 	}
-	return c.write(status, "text/html; charset=utf-8", buffer.Bytes())
+	return context.writeResponse(statusCode, "text/html; charset=utf-8", responseBuffer.Bytes())
 }
 
-func (c *Context) HTML(status int, html string) error {
-	return c.write(status, "text/html; charset=utf-8", []byte(html))
+func (context *Context) HTML(statusCode int, htmlContent string) error {
+	return context.writeResponse(statusCode, "text/html; charset=utf-8", []byte(htmlContent))
 }
 
-func (c *Context) Text(status int, text string) error {
-	return c.write(status, "text/plain; charset=utf-8", []byte(text))
+func (context *Context) Text(statusCode int, textContent string) error {
+	return context.writeResponse(statusCode, "text/plain; charset=utf-8", []byte(textContent))
 }
 
 // Respond emits JSON or rendered HTML according to the route mode. Auto mode
 // honors HX-Request first, then the Accept header, then DefaultAutoMode.
-func (c *Context) Respond(status int, templateName string, data any) error {
-	switch c.Mode {
+func (context *Context) Respond(statusCode int, templateName string, responseData any) error {
+	switch context.Mode {
 	case ResponseJSON:
-		return c.JSON(status, data)
+		return context.JSON(statusCode, responseData)
 	case ResponseHTML:
-		return c.View(status, templateName, data)
+		return context.View(statusCode, templateName, responseData)
 	case ResponseAuto:
-		c.Writer.Header().Add("Vary", "Accept")
-		if c.IsHTMX() {
-			return c.View(status, templateName, data)
+		context.Writer.Header().Add("Vary", "Accept")
+		if context.IsHTMX() {
+			return context.View(statusCode, templateName, responseData)
 		}
 
-		accept := strings.TrimSpace(c.Request.Header.Get("Accept"))
-		if accept == "" || accept == "*/*" {
-			if c.DefaultAutoMode == ResponseJSON {
-				return c.JSON(status, data)
+		acceptHeader := strings.TrimSpace(context.Request.Header.Get("Accept"))
+		if acceptHeader == "" || acceptHeader == "*/*" {
+			if context.DefaultAutoMode == ResponseJSON {
+				return context.JSON(statusCode, responseData)
 			}
-			return c.View(status, templateName, data)
+			return context.View(statusCode, templateName, responseData)
 		}
 
-		offered := []string{"text/html", "application/json"}
-		if c.DefaultAutoMode == ResponseJSON {
-			offered = []string{"application/json", "text/html"}
+		offeredMediaTypes := []string{"text/html", "application/json"}
+		if context.DefaultAutoMode == ResponseJSON {
+			offeredMediaTypes = []string{"application/json", "text/html"}
 		}
-		selected := negotiate(accept, offered...)
-		switch selected {
+		selectedMediaType := negotiateMediaType(acceptHeader, offeredMediaTypes...)
+		switch selectedMediaType {
 		case "application/json":
-			return c.JSON(status, data)
+			return context.JSON(statusCode, responseData)
 		case "text/html":
-			return c.View(status, templateName, data)
+			return context.View(statusCode, templateName, responseData)
 		default:
 			return NewHTTPError(http.StatusNotAcceptable, "No acceptable response representation", nil)
 		}
@@ -218,39 +218,39 @@ func (c *Context) Respond(status int, templateName string, data any) error {
 	}
 }
 
-func (c *Context) Redirect(status int, location string) error {
-	if c.Committed() {
+func (context *Context) Redirect(statusCode int, locationURL string) error {
+	if context.Committed() {
 		return ErrResponseCommitted
 	}
-	http.Redirect(c.Writer, c.Request, location, status)
+	http.Redirect(context.Writer, context.Request, locationURL, statusCode)
 	return nil
 }
 
-func (c *Context) NoContent(status int) error {
-	if c.Committed() {
+func (context *Context) NoContent(statusCode int) error {
+	if context.Committed() {
 		return ErrResponseCommitted
 	}
-	c.Writer.WriteHeader(status)
+	context.Writer.WriteHeader(statusCode)
 	return nil
 }
 
-func (c *Context) HXRedirect(location string) error {
-	if c.Committed() {
+func (context *Context) HXRedirect(locationURL string) error {
+	if context.Committed() {
 		return ErrResponseCommitted
 	}
-	c.Writer.Header().Set("HX-Redirect", location)
-	c.Writer.WriteHeader(http.StatusNoContent)
+	context.Writer.Header().Set("HX-Redirect", locationURL)
+	context.Writer.WriteHeader(http.StatusNoContent)
 	return nil
 }
 
-func (c *Context) write(status int, contentType string, body []byte) error {
-	if c.Committed() {
+func (context *Context) writeResponse(statusCode int, contentType string, responseBody []byte) error {
+	if context.Committed() {
 		return ErrResponseCommitted
 	}
-	if c.Writer.Header().Get("Content-Type") == "" {
-		c.Writer.Header().Set("Content-Type", contentType)
+	if context.Writer.Header().Get("Content-Type") == "" {
+		context.Writer.Header().Set("Content-Type", contentType)
 	}
-	c.Writer.WriteHeader(status)
-	_, err := c.Writer.Write(body)
-	return err
+	context.Writer.WriteHeader(statusCode)
+	_, writeError := context.Writer.Write(responseBody)
+	return writeError
 }

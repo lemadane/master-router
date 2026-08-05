@@ -18,84 +18,84 @@ type errorBody struct {
 	Fields  map[string]string `json:"fields,omitempty"`
 }
 
-func defaultNotFound(w http.ResponseWriter, req *http.Request) {
-	writeGenericError(w, req, http.StatusNotFound, "Route not found")
+func defaultNotFoundHandler(writer http.ResponseWriter, request *http.Request) {
+	writeGenericErrorResponse(writer, request, http.StatusNotFound, "Route not found")
 }
 
-func defaultMethodNotAllowed(w http.ResponseWriter, req *http.Request, methods []string) {
-	if len(methods) > 0 {
-		w.Header().Set("Allow", strings.Join(methods, ", "))
+func defaultMethodNotAllowedHandler(writer http.ResponseWriter, request *http.Request, allowedMethods []string) {
+	if len(allowedMethods) > 0 {
+		writer.Header().Set("Allow", strings.Join(allowedMethods, ", "))
 	}
-	writeGenericError(w, req, http.StatusMethodNotAllowed, "Method not allowed")
+	writeGenericErrorResponse(writer, request, http.StatusMethodNotAllowed, "Method not allowed")
 }
 
-func defaultErrorHandler(errorView string, logger *slog.Logger) ErrorHandler {
-	return func(ctx *Context, err error) {
-		status := http.StatusInternalServerError
-		message := http.StatusText(status)
-		fields := map[string]string(nil)
+func defaultErrorHandler(errorViewTemplate string, logger *slog.Logger) ErrorHandler {
+	return func(context *Context, handlerError error) {
+		statusCode := http.StatusInternalServerError
+		errorMessage := http.StatusText(statusCode)
+		errorFields := map[string]string(nil)
 
-		var httpErr *HTTPError
-		if errors.As(err, &httpErr) {
-			status = httpErr.Status
-			message = httpErr.Message
-			fields = httpErr.Fields
+		var httpError *HTTPError
+		if errors.As(handlerError, &httpError) {
+			statusCode = httpError.Status
+			errorMessage = httpError.Message
+			errorFields = httpError.Fields
 		}
 
-		if status >= 500 && logger != nil {
+		if statusCode >= 500 && logger != nil {
 			logger.Error("HTTP handler failed",
-				"error", err,
-				"method", ctx.Request.Method,
-				"path", ctx.Request.URL.Path,
-				"status", status,
+				"error", handlerError,
+				"method", context.Request.Method,
+				"path", context.Request.URL.Path,
+				"status", statusCode,
 			)
 		}
 
-		if ctx.Mode == ResponseJSON ||
-			(ctx.Mode == ResponseAuto && wantsJSON(ctx.Request, ctx.DefaultAutoMode)) {
-			_ = ctx.JSON(status, errorEnvelope{Error: errorBody{
-				Status: status, Message: message, Fields: fields,
+		if context.Mode == ResponseJSON ||
+			(context.Mode == ResponseAuto && wantsJSONResponse(context.Request, context.DefaultAutoMode)) {
+			_ = context.JSON(statusCode, errorEnvelope{Error: errorBody{
+				Status: statusCode, Message: errorMessage, Fields: errorFields,
 			}})
 			return
 		}
 
-		if errorView != "" && ctx.Renderer != nil {
-			data := map[string]any{
-				"Status":  status,
-				"Message": message,
-				"Fields":  fields,
+		if errorViewTemplate != "" && context.Renderer != nil {
+			errorData := map[string]any{
+				"Status":  statusCode,
+				"Message": errorMessage,
+				"Fields":  errorFields,
 			}
-			if renderErr := ctx.View(status, errorView, data); renderErr == nil {
+			if renderError := context.View(statusCode, errorViewTemplate, errorData); renderError == nil {
 				return
 			} else if logger != nil {
-				logger.Error("failed to render error view", "error", renderErr)
+				logger.Error("failed to render error view", "error", renderError)
 			}
 		}
 
-		http.Error(ctx.Writer, message, status)
+		http.Error(context.Writer, errorMessage, statusCode)
 	}
 }
 
-func wantsJSON(req *http.Request, defaultMode ResponseMode) bool {
-	if strings.EqualFold(req.Header.Get("HX-Request"), "true") {
+func wantsJSONResponse(request *http.Request, defaultResponseMode ResponseMode) bool {
+	if strings.EqualFold(request.Header.Get("HX-Request"), "true") {
 		return false
 	}
-	accept := strings.TrimSpace(req.Header.Get("Accept"))
-	if accept == "" || accept == "*/*" {
-		return defaultMode == ResponseJSON
+	acceptHeader := strings.TrimSpace(request.Header.Get("Accept"))
+	if acceptHeader == "" || acceptHeader == "*/*" {
+		return defaultResponseMode == ResponseJSON
 	}
-	selected := negotiate(accept, "application/json", "text/html")
-	return selected == "application/json"
+	selectedMediaType := negotiateMediaType(acceptHeader, "application/json", "text/html")
+	return selectedMediaType == "application/json"
 }
 
-func writeGenericError(w http.ResponseWriter, req *http.Request, status int, message string) {
-	if wantsJSON(req, ResponseHTML) {
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		w.WriteHeader(status)
-		_ = json.NewEncoder(w).Encode(errorEnvelope{Error: errorBody{
-			Status: status, Message: message,
+func writeGenericErrorResponse(writer http.ResponseWriter, request *http.Request, statusCode int, errorMessage string) {
+	if wantsJSONResponse(request, ResponseHTML) {
+		writer.Header().Set("Content-Type", "application/json; charset=utf-8")
+		writer.WriteHeader(statusCode)
+		_ = json.NewEncoder(writer).Encode(errorEnvelope{Error: errorBody{
+			Status: statusCode, Message: errorMessage,
 		}})
 		return
 	}
-	http.Error(w, message, status)
+	http.Error(writer, errorMessage, statusCode)
 }

@@ -8,71 +8,71 @@ import (
 )
 
 type mediaRange struct {
-	value string
-	q     float64
-	order int
+	value         string
+	qualityWeight float64
+	order         int
 }
 
-func negotiate(accept string, offered ...string) string {
-	if len(offered) == 0 {
+func negotiateMediaType(acceptHeader string, offeredTypes ...string) string {
+	if len(offeredTypes) == 0 {
 		return ""
 	}
-	if strings.TrimSpace(accept) == "" {
-		return offered[0]
+	if strings.TrimSpace(acceptHeader) == "" {
+		return offeredTypes[0]
 	}
 
-	ranges := parseAccept(accept)
-	for _, candidate := range ranges {
-		for _, offer := range offered {
-			if mediaMatches(candidate.value, offer) {
-				return offer
+	mediaRanges := parseAcceptHeader(acceptHeader)
+	for _, mediaCandidate := range mediaRanges {
+		for _, offeredType := range offeredTypes {
+			if mediaMatchesType(mediaCandidate.value, offeredType) {
+				return offeredType
 			}
 		}
 	}
 	return ""
 }
 
-func parseAccept(header string) []mediaRange {
-	parts := strings.Split(header, ",")
-	ranges := make([]mediaRange, 0, len(parts))
+func parseAcceptHeader(acceptHeader string) []mediaRange {
+	headerParts := strings.Split(acceptHeader, ",")
+	mediaRanges := make([]mediaRange, 0, len(headerParts))
 
-	for i, raw := range parts {
-		raw = strings.TrimSpace(raw)
-		if raw == "" {
+	for index, rawMediaRange := range headerParts {
+		rawMediaRange = strings.TrimSpace(rawMediaRange)
+		if rawMediaRange == "" {
 			continue
 		}
 
-		value, params, err := mime.ParseMediaType(raw)
-		if err != nil {
+		mediaTypeValue, mediaParameters, parseError := mime.ParseMediaType(rawMediaRange)
+		if parseError != nil {
 			continue
 		}
 
-		q := 1.0
-		if qRaw, ok := params["q"]; ok {
-			parsed, err := strconv.ParseFloat(qRaw, 64)
-			if err != nil || parsed < 0 || parsed > 1 {
+		qualityWeight := 1.0
+		if rawQualityWeight, hasQualityWeight := mediaParameters["q"]; hasQualityWeight {
+			parsedQuality, parseError := strconv.ParseFloat(rawQualityWeight, 64)
+			if parseError != nil || parsedQuality < 0 || parsedQuality > 1 {
 				continue
 			}
-			q = parsed
+			qualityWeight = parsedQuality
 		}
-		if q == 0 {
+		if qualityWeight == 0 {
 			continue
 		}
 
-		ranges = append(ranges, mediaRange{value: value, q: q, order: i})
+		mediaRanges = append(mediaRanges, mediaRange{value: mediaTypeValue, qualityWeight: qualityWeight, order: index})
 	}
 
-	sort.SliceStable(ranges, func(i, j int) bool {
-		if ranges[i].q == ranges[j].q {
-			return specificity(ranges[i].value) > specificity(ranges[j].value)
+	sort.SliceStable(mediaRanges, func(firstIndex, secondIndex int) bool {
+		if mediaRanges[firstIndex].qualityWeight == mediaRanges[secondIndex].qualityWeight {
+			return mediaSpecificity(mediaRanges[firstIndex].value) > mediaSpecificity(mediaRanges[secondIndex].value)
 		}
-		return ranges[i].q > ranges[j].q
+		return mediaRanges[firstIndex].qualityWeight > mediaRanges[secondIndex].qualityWeight
 	})
 
-	return ranges
+	return mediaRanges
 }
 
-func specificity(mediaType string) int {
+func mediaSpecificity(mediaType string) int {
 	switch {
 	case mediaType == "*/*":
 		return 0
@@ -83,19 +83,19 @@ func specificity(mediaType string) int {
 	}
 }
 
-func mediaMatches(accepted, offered string) bool {
-	accepted = strings.ToLower(strings.TrimSpace(accepted))
-	offered = strings.ToLower(strings.TrimSpace(offered))
+func mediaMatchesType(acceptedType, offeredType string) bool {
+	acceptedType = strings.ToLower(strings.TrimSpace(acceptedType))
+	offeredType = strings.ToLower(strings.TrimSpace(offeredType))
 
-	if accepted == "*/*" || accepted == offered {
+	if acceptedType == "*/*" || acceptedType == offeredType {
 		return true
 	}
 
-	slash := strings.IndexByte(accepted, '/')
-	if slash < 0 {
+	slashIndex := strings.IndexByte(acceptedType, '/')
+	if slashIndex < 0 {
 		return false
 	}
 
-	return strings.HasSuffix(accepted, "/*") &&
-		strings.HasPrefix(offered, accepted[:slash+1])
+	return strings.HasSuffix(acceptedType, "/*") &&
+		strings.HasPrefix(offeredType, acceptedType[:slashIndex+1])
 }

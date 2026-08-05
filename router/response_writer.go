@@ -14,45 +14,45 @@ type responseWriter struct {
 	committed bool
 }
 
-func wrapResponseWriter(w http.ResponseWriter) *responseWriter {
-	return &responseWriter{ResponseWriter: w, status: http.StatusOK}
+func wrapResponseWriter(underlyingWriter http.ResponseWriter) *responseWriter {
+	return &responseWriter{ResponseWriter: underlyingWriter, status: http.StatusOK}
 }
 
-func (w *responseWriter) WriteHeader(status int) {
-	if w.committed {
+func (writer *responseWriter) WriteHeader(statusCode int) {
+	if writer.committed {
 		return
 	}
-	w.status = status
-	w.committed = true
-	w.ResponseWriter.WriteHeader(status)
+	writer.status = statusCode
+	writer.committed = true
+	writer.ResponseWriter.WriteHeader(statusCode)
 }
 
-func (w *responseWriter) Write(p []byte) (int, error) {
-	if !w.committed {
-		w.WriteHeader(http.StatusOK)
+func (writer *responseWriter) Write(bytePayload []byte) (int, error) {
+	if !writer.committed {
+		writer.WriteHeader(http.StatusOK)
 	}
-	n, err := w.ResponseWriter.Write(p)
-	w.bytes += n
-	return n, err
+	bytesWritten, writeError := writer.ResponseWriter.Write(bytePayload)
+	writer.bytes += bytesWritten
+	return bytesWritten, writeError
 }
 
-func (w *responseWriter) Flush() {
-	if !w.committed {
-		w.WriteHeader(http.StatusOK)
+func (writer *responseWriter) Flush() {
+	if !writer.committed {
+		writer.WriteHeader(http.StatusOK)
 	}
-	if flusher, ok := w.ResponseWriter.(http.Flusher); ok {
-		flusher.Flush()
+	if httpFlusher, isFlusher := writer.ResponseWriter.(http.Flusher); isFlusher {
+		httpFlusher.Flush()
 	}
 }
 
-func (w *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
-	hijacker, ok := w.ResponseWriter.(http.Hijacker)
-	if !ok {
+func (writer *responseWriter) Hijack() (net.Conn, *bufio.ReadWriter, error) {
+	httpHijacker, isHijacker := writer.ResponseWriter.(http.Hijacker)
+	if !isHijacker {
 		return nil, nil, errors.New("response writer does not support hijacking")
 	}
-	return hijacker.Hijack()
+	return httpHijacker.Hijack()
 }
 
-func (w *responseWriter) Unwrap() http.ResponseWriter {
-	return w.ResponseWriter
+func (writer *responseWriter) Unwrap() http.ResponseWriter {
+	return writer.ResponseWriter
 }

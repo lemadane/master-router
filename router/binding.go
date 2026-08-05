@@ -18,33 +18,33 @@ import (
 // Bind decodes the request body according to Content-Type and validates it.
 // Supported formats are application/json, application/x-www-form-urlencoded,
 // and multipart/form-data.
-func (c *Context) Bind(destination any) error {
+func (context *Context) Bind(destination any) error {
 	if destination == nil {
 		return NewHTTPError(http.StatusBadRequest, "Binding destination is required", nil)
 	}
 
-	contentType := c.Request.Header.Get("Content-Type")
+	contentType := context.Request.Header.Get("Content-Type")
 	mediaType := ""
 	if contentType != "" {
-		parsed, _, err := mime.ParseMediaType(contentType)
-		if err != nil {
-			return NewHTTPError(http.StatusBadRequest, "Invalid Content-Type header", err)
+		parsedMediaType, _, parseError := mime.ParseMediaType(contentType)
+		if parseError != nil {
+			return NewHTTPError(http.StatusBadRequest, "Invalid Content-Type header", parseError)
 		}
-		mediaType = parsed
+		mediaType = parsedMediaType
 	}
 
 	switch mediaType {
 	case "application/json", "application/problem+json":
-		if err := c.bindJSON(destination); err != nil {
-			return err
+		if bindError := context.bindJSONContent(destination); bindError != nil {
+			return bindError
 		}
 	case "application/x-www-form-urlencoded", "":
-		if err := c.bindForm(destination); err != nil {
-			return err
+		if bindError := context.bindFormData(destination); bindError != nil {
+			return bindError
 		}
 	case "multipart/form-data":
-		if err := c.bindMultipart(destination); err != nil {
-			return err
+		if bindError := context.bindMultipartFormData(destination); bindError != nil {
+			return bindError
 		}
 	default:
 		return NewHTTPError(
@@ -54,274 +54,274 @@ func (c *Context) Bind(destination any) error {
 		)
 	}
 
-	return c.Validate(destination)
+	return context.Validate(destination)
 }
 
 // BindQuery decodes URL query parameters and validates the destination.
-func (c *Context) BindQuery(destination any) error {
-	if err := bindValues(destination, c.Request.URL.Query(), "query"); err != nil {
-		return NewHTTPError(http.StatusBadRequest, "Invalid query parameters", err)
+func (context *Context) BindQuery(destination any) error {
+	if bindError := bindURLValues(destination, context.Request.URL.Query(), "query"); bindError != nil {
+		return NewHTTPError(http.StatusBadRequest, "Invalid query parameters", bindError)
 	}
-	return c.Validate(destination)
+	return context.Validate(destination)
 }
 
-// BindParams decodes path parameters and validates the destination.
-func (c *Context) BindParams(destination any) error {
-	target := reflect.ValueOf(destination)
-	if target.Kind() != reflect.Pointer || target.IsNil() {
+// BindPathParameters decodes path parameters and validates the destination.
+func (context *Context) BindPathParameters(destination any) error {
+	targetValue := reflect.ValueOf(destination)
+	if targetValue.Kind() != reflect.Pointer || targetValue.IsNil() {
 		return errors.New("destination must be a non-nil pointer")
 	}
 
-	target = target.Elem()
-	if target.Kind() != reflect.Struct {
+	targetValue = targetValue.Elem()
+	if targetValue.Kind() != reflect.Struct {
 		return errors.New("destination must point to a struct")
 	}
 
-	if err := c.bindParams(target); err != nil {
-		return NewHTTPError(http.StatusBadRequest, "Invalid path parameters", err)
+	if bindError := context.bindPathParameters(targetValue); bindError != nil {
+		return NewHTTPError(http.StatusBadRequest, "Invalid path parameters", bindError)
 	}
-	return c.Validate(destination)
+	return context.Validate(destination)
 }
 
-func (c *Context) bindParams(target reflect.Value) error {
-	typ := target.Type()
-	for i := 0; i < target.NumField(); i++ {
-		field := target.Field(i)
-		fieldType := typ.Field(i)
-		if fieldType.PkgPath != "" || !field.CanSet() {
+func (context *Context) bindPathParameters(targetValue reflect.Value) error {
+	structType := targetValue.Type()
+	for fieldIndex := 0; fieldIndex < targetValue.NumField(); fieldIndex++ {
+		structField := targetValue.Field(fieldIndex)
+		fieldType := structType.Field(fieldIndex)
+		if fieldType.PkgPath != "" || !structField.CanSet() {
 			continue
 		}
 
-		if fieldType.Anonymous && field.Kind() == reflect.Struct {
-			if err := c.bindParams(field); err != nil {
-				return err
+		if fieldType.Anonymous && structField.Kind() == reflect.Struct {
+			if bindError := context.bindPathParameters(structField); bindError != nil {
+				return bindError
 			}
 			continue
 		}
 
-		name := strings.Split(fieldType.Tag.Get("param"), ",")[0]
-		if name == "" || name == "-" {
+		fieldName := strings.Split(fieldType.Tag.Get("param"), ",")[0]
+		if fieldName == "" || fieldName == "-" {
 			continue
 		}
 
-		val := c.Param(name)
-		if val == "" {
+		parameterValue := context.PathParameter(fieldName)
+		if parameterValue == "" {
 			continue
 		}
 
-		if err := setField(field, []string{val}); err != nil {
-			return fmt.Errorf("field %s: %w", name, err)
+		if fieldError := setFieldValue(structField, []string{parameterValue}); fieldError != nil {
+			return fmt.Errorf("field %s: %w", fieldName, fieldError)
 		}
 	}
 	return nil
 }
 
-func (c *Context) Validate(value any) error {
-	if c.Validator == nil {
+func (context *Context) Validate(targetValue any) error {
+	if context.Validator == nil {
 		return nil
 	}
-	if err := c.Validator.Validate(value); err != nil {
-		return ValidationHTTPError(err)
+	if validationError := context.Validator.Validate(targetValue); validationError != nil {
+		return ValidationHTTPError(validationError)
 	}
 	return nil
 }
 
-func (c *Context) bindJSON(destination any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, c.MaxBodyBytes)
+func (context *Context) bindJSONContent(destination any) error {
+	context.Request.Body = http.MaxBytesReader(context.Writer, context.Request.Body, context.MaxBodyBytes)
 
-	decoder := json.NewDecoder(c.Request.Body)
-	decoder.DisallowUnknownFields()
+	jsonDecoder := json.NewDecoder(context.Request.Body)
+	jsonDecoder.DisallowUnknownFields()
 
-	if err := decoder.Decode(destination); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", err)
+	if decodeError := jsonDecoder.Decode(destination); decodeError != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(decodeError, &maxBytesError) {
+			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", decodeError)
 		}
-		return NewHTTPError(http.StatusBadRequest, "Invalid JSON request body", err)
+		return NewHTTPError(http.StatusBadRequest, "Invalid JSON request body", decodeError)
 	}
 
-	var extra any
-	if err := decoder.Decode(&extra); !errors.Is(err, io.EOF) {
-		if err == nil {
+	var extraContent any
+	if decodeError := jsonDecoder.Decode(&extraContent); !errors.Is(decodeError, io.EOF) {
+		if decodeError == nil {
 			return NewHTTPError(http.StatusBadRequest, "Request body must contain one JSON value", nil)
 		}
-		return NewHTTPError(http.StatusBadRequest, "Invalid JSON request body", err)
+		return NewHTTPError(http.StatusBadRequest, "Invalid JSON request body", decodeError)
 	}
 
 	return nil
 }
 
-func (c *Context) bindForm(destination any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, c.MaxBodyBytes)
-	if err := c.Request.ParseForm(); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", err)
+func (context *Context) bindFormData(destination any) error {
+	context.Request.Body = http.MaxBytesReader(context.Writer, context.Request.Body, context.MaxBodyBytes)
+	if parseError := context.Request.ParseForm(); parseError != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(parseError, &maxBytesError) {
+			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", parseError)
 		}
-		return NewHTTPError(http.StatusBadRequest, "Invalid form body", err)
+		return NewHTTPError(http.StatusBadRequest, "Invalid form body", parseError)
 	}
 
-	if err := bindValues(destination, c.Request.PostForm, "form"); err != nil {
-		return NewHTTPError(http.StatusBadRequest, "Invalid form values", err)
+	if bindError := bindURLValues(destination, context.Request.PostForm, "form"); bindError != nil {
+		return NewHTTPError(http.StatusBadRequest, "Invalid form values", bindError)
 	}
 	return nil
 }
 
-func (c *Context) bindMultipart(destination any) error {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, c.MaxBodyBytes)
-	if err := c.Request.ParseMultipartForm(c.MaxMultipartMemory); err != nil {
-		var maxErr *http.MaxBytesError
-		if errors.As(err, &maxErr) {
-			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", err)
+func (context *Context) bindMultipartFormData(destination any) error {
+	context.Request.Body = http.MaxBytesReader(context.Writer, context.Request.Body, context.MaxBodyBytes)
+	if parseError := context.Request.ParseMultipartForm(context.MaxMultipartMemory); parseError != nil {
+		var maxBytesError *http.MaxBytesError
+		if errors.As(parseError, &maxBytesError) {
+			return NewHTTPError(http.StatusRequestEntityTooLarge, "Request body is too large", parseError)
 		}
-		return NewHTTPError(http.StatusBadRequest, "Invalid multipart form", err)
+		return NewHTTPError(http.StatusBadRequest, "Invalid multipart form", parseError)
 	}
 
-	if c.Request.MultipartForm == nil {
+	if context.Request.MultipartForm == nil {
 		return NewHTTPError(http.StatusBadRequest, "Multipart form is missing", nil)
 	}
-	if err := bindValues(destination, c.Request.MultipartForm.Value, "form"); err != nil {
-		return NewHTTPError(http.StatusBadRequest, "Invalid multipart values", err)
+	if bindError := bindURLValues(destination, context.Request.MultipartForm.Value, "form"); bindError != nil {
+		return NewHTTPError(http.StatusBadRequest, "Invalid multipart values", bindError)
 	}
 	return nil
 }
 
-func bindValues(destination any, values url.Values, tagName string) error {
-	target := reflect.ValueOf(destination)
-	if target.Kind() != reflect.Pointer || target.IsNil() {
+func bindURLValues(destination any, urlValues url.Values, tagName string) error {
+	targetValue := reflect.ValueOf(destination)
+	if targetValue.Kind() != reflect.Pointer || targetValue.IsNil() {
 		return errors.New("destination must be a non-nil pointer")
 	}
 
-	target = target.Elem()
-	if target.Kind() != reflect.Struct {
+	targetValue = targetValue.Elem()
+	if targetValue.Kind() != reflect.Struct {
 		return errors.New("destination must point to a struct")
 	}
 
-	return bindStruct(target, values, tagName)
+	return bindStructFields(targetValue, urlValues, tagName)
 }
 
-func bindStruct(target reflect.Value, values url.Values, tagName string) error {
-	typ := target.Type()
+func bindStructFields(targetValue reflect.Value, urlValues url.Values, tagName string) error {
+	structType := targetValue.Type()
 
-	for i := 0; i < target.NumField(); i++ {
-		field := target.Field(i)
-		fieldType := typ.Field(i)
-		if fieldType.PkgPath != "" || !field.CanSet() {
+	for fieldIndex := 0; fieldIndex < targetValue.NumField(); fieldIndex++ {
+		structField := targetValue.Field(fieldIndex)
+		fieldType := structType.Field(fieldIndex)
+		if fieldType.PkgPath != "" || !structField.CanSet() {
 			continue
 		}
 
-		if fieldType.Anonymous && field.Kind() == reflect.Struct {
-			if err := bindStruct(field, values, tagName); err != nil {
-				return err
+		if fieldType.Anonymous && structField.Kind() == reflect.Struct {
+			if bindError := bindStructFields(structField, urlValues, tagName); bindError != nil {
+				return bindError
 			}
 			continue
 		}
 
-		name := strings.Split(fieldType.Tag.Get(tagName), ",")[0]
-		if name == "-" {
+		fieldName := strings.Split(fieldType.Tag.Get(tagName), ",")[0]
+		if fieldName == "-" {
 			continue
 		}
-		if name == "" {
-			name = strings.Split(fieldType.Tag.Get("form"), ",")[0]
+		if fieldName == "" {
+			fieldName = strings.Split(fieldType.Tag.Get("form"), ",")[0]
 		}
-		if name == "" || name == "-" {
-			name = lowerFirst(fieldType.Name)
+		if fieldName == "" || fieldName == "-" {
+			fieldName = lowerFirstLetter(fieldType.Name)
 		}
 
-		rawValues, exists := values[name]
-		if !exists {
+		rawValues, valueExists := urlValues[fieldName]
+		if !valueExists {
 			continue
 		}
 
-		if err := setField(field, rawValues); err != nil {
-			return fmt.Errorf("field %s: %w", name, err)
+		if fieldError := setFieldValue(structField, rawValues); fieldError != nil {
+			return fmt.Errorf("field %s: %w", fieldName, fieldError)
 		}
 	}
 	return nil
 }
 
-func setField(field reflect.Value, values []string) error {
-	if field.Kind() == reflect.Pointer {
-		if field.IsNil() {
-			field.Set(reflect.New(field.Type().Elem()))
+func setFieldValue(structField reflect.Value, rawValues []string) error {
+	if structField.Kind() == reflect.Pointer {
+		if structField.IsNil() {
+			structField.Set(reflect.New(structField.Type().Elem()))
 		}
-		return setField(field.Elem(), values)
+		return setFieldValue(structField.Elem(), rawValues)
 	}
 
-	if field.CanAddr() {
-		if unmarshaler, ok := field.Addr().Interface().(encoding.TextUnmarshaler); ok {
-			if len(values) == 0 {
+	if structField.CanAddr() {
+		if textUnmarshaler, isUnmarshaler := structField.Addr().Interface().(encoding.TextUnmarshaler); isUnmarshaler {
+			if len(rawValues) == 0 {
 				return nil
 			}
-			return unmarshaler.UnmarshalText([]byte(values[0]))
+			return textUnmarshaler.UnmarshalText([]byte(rawValues[0]))
 		}
 	}
 
-	if field.Kind() == reflect.Slice {
-		slice := reflect.MakeSlice(field.Type(), 0, len(values))
-		for _, raw := range values {
-			item := reflect.New(field.Type().Elem()).Elem()
-			if err := setField(item, []string{raw}); err != nil {
-				return err
+	if structField.Kind() == reflect.Slice {
+		sliceValue := reflect.MakeSlice(structField.Type(), 0, len(rawValues))
+		for _, rawString := range rawValues {
+			itemValue := reflect.New(structField.Type().Elem()).Elem()
+			if setFieldError := setFieldValue(itemValue, []string{rawString}); setFieldError != nil {
+				return setFieldError
 			}
-			slice = reflect.Append(slice, item)
+			sliceValue = reflect.Append(sliceValue, itemValue)
 		}
-		field.Set(slice)
+		structField.Set(sliceValue)
 		return nil
 	}
 
-	if len(values) == 0 {
+	if len(rawValues) == 0 {
 		return nil
 	}
-	return setScalar(field, values[0])
+	return setScalarValue(structField, rawValues[0])
 }
 
-func setScalar(field reflect.Value, raw string) error {
-	if field.Type() == reflect.TypeOf(time.Time{}) {
-		parsed, err := time.Parse(time.RFC3339, raw)
-		if err != nil {
-			return fmt.Errorf("must use RFC3339 time: %w", err)
+func setScalarValue(structField reflect.Value, rawString string) error {
+	if structField.Type() == reflect.TypeOf(time.Time{}) {
+		parsedTime, parseError := time.Parse(time.RFC3339, rawString)
+		if parseError != nil {
+			return fmt.Errorf("must use RFC3339 time: %w", parseError)
 		}
-		field.Set(reflect.ValueOf(parsed))
+		structField.Set(reflect.ValueOf(parsedTime))
 		return nil
 	}
 
-	switch field.Kind() {
+	switch structField.Kind() {
 	case reflect.String:
-		field.SetString(raw)
+		structField.SetString(rawString)
 	case reflect.Bool:
-		value, err := strconv.ParseBool(raw)
-		if err != nil {
-			return err
+		booleanValue, parseError := strconv.ParseBool(rawString)
+		if parseError != nil {
+			return parseError
 		}
-		field.SetBool(value)
+		structField.SetBool(booleanValue)
 	case reflect.Int, reflect.Int8, reflect.Int16, reflect.Int32, reflect.Int64:
-		value, err := strconv.ParseInt(raw, 10, field.Type().Bits())
-		if err != nil {
-			return err
+		integerValue, parseError := strconv.ParseInt(rawString, 10, structField.Type().Bits())
+		if parseError != nil {
+			return parseError
 		}
-		field.SetInt(value)
+		structField.SetInt(integerValue)
 	case reflect.Uint, reflect.Uint8, reflect.Uint16, reflect.Uint32, reflect.Uint64:
-		value, err := strconv.ParseUint(raw, 10, field.Type().Bits())
-		if err != nil {
-			return err
+		unsignedIntegerValue, parseError := strconv.ParseUint(rawString, 10, structField.Type().Bits())
+		if parseError != nil {
+			return parseError
 		}
-		field.SetUint(value)
+		structField.SetUint(unsignedIntegerValue)
 	case reflect.Float32, reflect.Float64:
-		value, err := strconv.ParseFloat(raw, field.Type().Bits())
-		if err != nil {
-			return err
+		floatValue, parseError := strconv.ParseFloat(rawString, structField.Type().Bits())
+		if parseError != nil {
+			return parseError
 		}
-		field.SetFloat(value)
+		structField.SetFloat(floatValue)
 	default:
-		return fmt.Errorf("unsupported type %s", field.Type())
+		return fmt.Errorf("unsupported type %s", structField.Type())
 	}
 	return nil
 }
 
-func lowerFirst(value string) string {
-	if value == "" {
-		return value
+func lowerFirstLetter(stringValue string) string {
+	if stringValue == "" {
+		return stringValue
 	}
-	return strings.ToLower(value[:1]) + value[1:]
+	return strings.ToLower(stringValue[:1]) + stringValue[1:]
 }

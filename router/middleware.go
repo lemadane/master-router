@@ -20,30 +20,30 @@ func RequestID(headerName string) Middleware {
 		headerName = "X-Request-ID"
 	}
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			id := strings.TrimSpace(req.Header.Get(headerName))
-			if id == "" || len(id) > 128 {
-				id = newRequestID()
+	return func(nextHandler http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			requestID := strings.TrimSpace(request.Header.Get(headerName))
+			if requestID == "" || len(requestID) > 128 {
+				requestID = generateRequestID()
 			}
-			w.Header().Set(headerName, id)
-			ctx := context.WithValue(req.Context(), requestIDKey, id)
-			next.ServeHTTP(w, req.WithContext(ctx))
+			writer.Header().Set(headerName, requestID)
+			ctx := context.WithValue(request.Context(), requestIDKey, requestID)
+			nextHandler.ServeHTTP(writer, request.WithContext(ctx))
 		})
 	}
 }
 
-func RequestIDFrom(ctx context.Context) string {
-	value, _ := ctx.Value(requestIDKey).(string)
-	return value
+func RequestIDFromContext(requestContext context.Context) string {
+	contextValue, _ := requestContext.Value(requestIDKey).(string)
+	return contextValue
 }
 
-func newRequestID() string {
-	buffer := make([]byte, 16)
-	if _, err := rand.Read(buffer); err != nil {
+func generateRequestID() string {
+	idBuffer := make([]byte, 16)
+	if _, readError := rand.Read(idBuffer); readError != nil {
 		return time.Now().UTC().Format("20060102T150405.000000000")
 	}
-	return hex.EncodeToString(buffer)
+	return hex.EncodeToString(idBuffer)
 }
 
 func AccessLog(logger *slog.Logger) Middleware {
@@ -51,24 +51,24 @@ func AccessLog(logger *slog.Logger) Middleware {
 		logger = slog.Default()
 	}
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			started := time.Now()
-			tracked, ok := w.(*responseWriter)
-			if !ok {
-				tracked = wrapResponseWriter(w)
-				w = tracked
+	return func(nextHandler http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			startTime := time.Now()
+			trackedWriter, isTrackedWriter := writer.(*responseWriter)
+			if !isTrackedWriter {
+				trackedWriter = wrapResponseWriter(writer)
+				writer = trackedWriter
 			}
 
-			next.ServeHTTP(w, req)
+			nextHandler.ServeHTTP(writer, request)
 
 			logger.Info("HTTP request",
-				"request_id", RequestIDFrom(req.Context()),
-				"method", req.Method,
-				"path", req.URL.Path,
-				"status", tracked.status,
-				"bytes", tracked.bytes,
-				"duration", time.Since(started),
+				"request_id", RequestIDFromContext(request.Context()),
+				"method", request.Method,
+				"path", request.URL.Path,
+				"status", trackedWriter.status,
+				"bytes", trackedWriter.bytes,
+				"duration", time.Since(startTime),
 			)
 		})
 	}
@@ -94,45 +94,45 @@ func DefaultSecurityHeaders() SecurityHeadersConfig {
 	}
 }
 
-func SecurityHeaders(config SecurityHeadersConfig) Middleware {
-	defaults := DefaultSecurityHeaders()
-	if config.ReferrerPolicy == "" {
-		config.ReferrerPolicy = defaults.ReferrerPolicy
+func SecurityHeaders(securityConfig SecurityHeadersConfig) Middleware {
+	defaultSecurityConfig := DefaultSecurityHeaders()
+	if securityConfig.ReferrerPolicy == "" {
+		securityConfig.ReferrerPolicy = defaultSecurityConfig.ReferrerPolicy
 	}
-	if config.PermissionsPolicy == "" {
-		config.PermissionsPolicy = defaults.PermissionsPolicy
+	if securityConfig.PermissionsPolicy == "" {
+		securityConfig.PermissionsPolicy = defaultSecurityConfig.PermissionsPolicy
 	}
-	if config.FrameOptions == "" {
-		config.FrameOptions = defaults.FrameOptions
+	if securityConfig.FrameOptions == "" {
+		securityConfig.FrameOptions = defaultSecurityConfig.FrameOptions
 	}
-	if config.HSTSMaxAge == 0 {
-		config.HSTSMaxAge = defaults.HSTSMaxAge
+	if securityConfig.HSTSMaxAge == 0 {
+		securityConfig.HSTSMaxAge = defaultSecurityConfig.HSTSMaxAge
 	}
 
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			header := w.Header()
-			header.Set("X-Content-Type-Options", "nosniff")
-			header.Set("X-Frame-Options", config.FrameOptions)
-			header.Set("Referrer-Policy", config.ReferrerPolicy)
-			header.Set("Permissions-Policy", config.PermissionsPolicy)
-			if config.ContentSecurityPolicy != "" {
-				header.Set("Content-Security-Policy", config.ContentSecurityPolicy)
+	return func(nextHandler http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			responseHeader := writer.Header()
+			responseHeader.Set("X-Content-Type-Options", "nosniff")
+			responseHeader.Set("X-Frame-Options", securityConfig.FrameOptions)
+			responseHeader.Set("Referrer-Policy", securityConfig.ReferrerPolicy)
+			responseHeader.Set("Permissions-Policy", securityConfig.PermissionsPolicy)
+			if securityConfig.ContentSecurityPolicy != "" {
+				responseHeader.Set("Content-Security-Policy", securityConfig.ContentSecurityPolicy)
 			}
 
-			if config.ForceHSTS || req.TLS != nil {
-				seconds := int64(config.HSTSMaxAge / time.Second)
-				value := "max-age=" + formatInt(seconds)
-				if config.HSTSIncludeSubDomains {
-					value += "; includeSubDomains"
+			if securityConfig.ForceHSTS || request.TLS != nil {
+				hstsMaxAgeSeconds := int64(securityConfig.HSTSMaxAge / time.Second)
+				hstsHeaderValue := "max-age=" + formatInteger(hstsMaxAgeSeconds)
+				if securityConfig.HSTSIncludeSubDomains {
+					hstsHeaderValue += "; includeSubDomains"
 				}
-				if config.HSTSPreload {
-					value += "; preload"
+				if securityConfig.HSTSPreload {
+					hstsHeaderValue += "; preload"
 				}
-				header.Set("Strict-Transport-Security", value)
+				responseHeader.Set("Strict-Transport-Security", hstsHeaderValue)
 			}
 
-			next.ServeHTTP(w, req)
+			nextHandler.ServeHTTP(writer, request)
 		})
 	}
 }
@@ -143,41 +143,41 @@ func Recovery(logger *slog.Logger) Middleware {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-			tracked, ok := w.(*responseWriter)
-			if !ok {
-				tracked = wrapResponseWriter(w)
-				w = tracked
+	return func(nextHandler http.Handler) http.Handler {
+		return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+			trackedWriter, isTrackedWriter := writer.(*responseWriter)
+			if !isTrackedWriter {
+				trackedWriter = wrapResponseWriter(writer)
+				writer = trackedWriter
 			}
 			defer func() {
-				if recovered := recover(); recovered != nil {
+				if recoveredPanic := recover(); recoveredPanic != nil {
 					logger.Error("recovered HTTP panic",
-						"panic", recovered,
-						"method", req.Method,
-						"path", req.URL.Path,
+						"panic", recoveredPanic,
+						"method", request.Method,
+						"path", request.URL.Path,
 						"stack", string(debug.Stack()),
 					)
-					if !tracked.committed {
-						writeGenericError(w, req, http.StatusInternalServerError, "Internal Server Error")
+					if !trackedWriter.committed {
+						writeGenericErrorResponse(writer, request, http.StatusInternalServerError, "Internal Server Error")
 					}
 				}
 			}()
-			next.ServeHTTP(w, req)
+			nextHandler.ServeHTTP(writer, request)
 		})
 	}
 }
 
-func formatInt(value int64) string {
-	if value == 0 {
+func formatInteger(integerValue int64) string {
+	if integerValue == 0 {
 		return "0"
 	}
-	var buffer [20]byte
-	index := len(buffer)
-	for value > 0 {
-		index--
-		buffer[index] = byte('0' + value%10)
-		value /= 10
+	var digitsBuffer [20]byte
+	bufferIndex := len(digitsBuffer)
+	for integerValue > 0 {
+		bufferIndex--
+		digitsBuffer[bufferIndex] = byte('0' + integerValue%10)
+		integerValue /= 10
 	}
-	return string(buffer[index:])
+	return string(digitsBuffer[bufferIndex:])
 }

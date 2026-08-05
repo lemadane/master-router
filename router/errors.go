@@ -14,45 +14,45 @@ type HTTPError struct {
 	Fields  map[string]string
 }
 
-func (e *HTTPError) Error() string {
-	if e.Cause != nil {
-		return fmt.Sprintf("%s: %v", e.Message, e.Cause)
+func (httpError *HTTPError) Error() string {
+	if httpError.Cause != nil {
+		return fmt.Sprintf("%s: %v", httpError.Message, httpError.Cause)
 	}
-	return e.Message
+	return httpError.Message
 }
 
-func (e *HTTPError) Unwrap() error { return e.Cause }
+func (httpError *HTTPError) Unwrap() error { return httpError.Cause }
 
-func NewHTTPError(status int, message string, cause error) *HTTPError {
-	if status < 400 || status > 599 {
-		status = http.StatusInternalServerError
+func NewHTTPError(statusCode int, errorMessage string, causeError error) *HTTPError {
+	if statusCode < 400 || statusCode > 599 {
+		statusCode = http.StatusInternalServerError
 	}
-	if message == "" {
-		message = http.StatusText(status)
+	if errorMessage == "" {
+		errorMessage = http.StatusText(statusCode)
 	}
-	return &HTTPError{Status: status, Message: message, Cause: cause}
+	return &HTTPError{Status: statusCode, Message: errorMessage, Cause: causeError}
 }
 
-func ValidationHTTPError(err error) *HTTPError {
-	fields := map[string]string{}
-	var validationErrors ValidationErrors
-	if errors.As(err, &validationErrors) {
-		for _, item := range validationErrors {
-			fields[item.Field] = item.Message
+func ValidationHTTPError(validationError error) *HTTPError {
+	fieldErrors := map[string]string{}
+	var validationErrorsList ValidationErrors
+	if errors.As(validationError, &validationErrorsList) {
+		for _, validationErrorItem := range validationErrorsList {
+			fieldErrors[validationErrorItem.Field] = validationErrorItem.Message
 		}
 	}
 	return &HTTPError{
 		Status:  http.StatusUnprocessableEntity,
 		Message: "Validation failed",
-		Cause:   err,
-		Fields:  fields,
+		Cause:   validationError,
+		Fields:  fieldErrors,
 	}
 }
 
-func statusFromError(err error) int {
-	var httpErr *HTTPError
-	if errors.As(err, &httpErr) {
-		return httpErr.Status
+func statusFromError(targetError error) int {
+	var httpError *HTTPError
+	if errors.As(targetError, &httpError) {
+		return httpError.Status
 	}
 	return http.StatusInternalServerError
 }

@@ -16,55 +16,55 @@ type StaticOptions struct {
 // Static serves files from an fs.FS at a URL prefix. Directory listing is
 // disabled by default; the configured index file is served without forcing a
 // trailing slash, so it also works with SlashRemove.
-func (r *Router) Static(prefix string, fileSystem fs.FS, options StaticOptions, middleware ...Middleware) {
+func (router *Router) Static(urlPrefix string, fileSystem fs.FS, staticOptions StaticOptions, middlewareList ...Middleware) {
 	if fileSystem == nil {
 		panic("router: static file system cannot be nil")
 	}
 
-	prefix = normalizePrefix(prefix)
-	if prefix == "" {
+	urlPrefix = normalizePrefixPath(urlPrefix)
+	if urlPrefix == "" {
 		panic("router: static prefix cannot be root")
 	}
-	if options.IndexFile == "" {
-		options.IndexFile = "index.html"
+	if staticOptions.IndexFile == "" {
+		staticOptions.IndexFile = "index.html"
 	}
 
-	handler := http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-		if options.CacheControl != "" {
-			w.Header().Set("Cache-Control", options.CacheControl)
+	handler := http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+		if staticOptions.CacheControl != "" {
+			writer.Header().Set("Cache-Control", staticOptions.CacheControl)
 		}
 
-		relativeURL := strings.TrimPrefix(req.URL.Path, prefix)
-		relativeName := strings.TrimPrefix(path.Clean("/"+relativeURL), "/")
-		if relativeName == "." {
-			relativeName = ""
+		relativeURL := strings.TrimPrefix(request.URL.Path, urlPrefix)
+		relativeFileName := strings.TrimPrefix(path.Clean("/"+relativeURL), "/")
+		if relativeFileName == "." {
+			relativeFileName = ""
 		}
 
-		info, err := fs.Stat(fileSystem, relativeNameOrDot(relativeName))
-		if err != nil {
-			http.NotFound(w, req)
+		fileInfo, statError := fs.Stat(fileSystem, relativeNameOrDot(relativeFileName))
+		if statError != nil {
+			http.NotFound(writer, request)
 			return
 		}
 
-		if info.IsDir() && !options.AllowDirectoryListing {
-			indexName := path.Join(relativeName, options.IndexFile)
-			if _, err := fs.Stat(fileSystem, indexName); err != nil {
-				http.NotFound(w, req)
+		if fileInfo.IsDir() && !staticOptions.AllowDirectoryListing {
+			indexFileName := path.Join(relativeFileName, staticOptions.IndexFile)
+			if _, statError := fs.Stat(fileSystem, indexFileName); statError != nil {
+				http.NotFound(writer, request)
 				return
 			}
-			relativeName = indexName
+			relativeFileName = indexFileName
 		}
 
-		http.ServeFileFS(w, req, fileSystem, relativeName)
+		http.ServeFileFS(writer, request, fileSystem, relativeFileName)
 	})
 
-	r.HandleHTTP(http.MethodGet, prefix, handler, middleware...)
-	r.HandleHTTP(http.MethodGet, prefix+"/{path...}", handler, middleware...)
+	router.HandleHTTP(http.MethodGet, urlPrefix, handler, middlewareList...)
+	router.HandleHTTP(http.MethodGet, urlPrefix+"/{path...}", handler, middlewareList...)
 }
 
-func relativeNameOrDot(name string) string {
-	if name == "" {
+func relativeNameOrDot(fileName string) string {
+	if fileName == "" {
 		return "."
 	}
-	return name
+	return fileName
 }

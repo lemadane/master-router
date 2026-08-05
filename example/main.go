@@ -26,72 +26,72 @@ type TemplateRenderer struct {
 	templates *template.Template
 }
 
-func (r TemplateRenderer) Render(w io.Writer, templateName string, data any) error {
-	return r.templates.ExecuteTemplate(w, templateName, data)
+func (renderer TemplateRenderer) Render(writer io.Writer, templateName string, data any) error {
+	return renderer.templates.ExecuteTemplate(writer, templateName, data)
 }
 
-var users = map[string]User{
+var userDatabase = map[string]User{
 	"usr-001": {ID: "usr-001", Name: "Lemuel Adane", Email: "lemuel@example.com"},
 }
 
 func main() {
-	templates := template.Must(template.ParseGlob("example/templates/*.html"))
+	parsedTemplates := template.Must(template.ParseGlob("example/templates/*.html"))
 
-	config := router.DefaultConfig()
-	config.Renderer = TemplateRenderer{templates: templates}
-	config.ErrorView = "error.html"
+	configuration := router.DefaultConfig()
+	configuration.Renderer = TemplateRenderer{templates: parsedTemplates}
+	configuration.ErrorView = "error.html"
 
-	app := router.New(config)
-	app.Use(
+	application := router.New(configuration)
+	application.Use(
 		router.RequestID("X-Request-ID"),
 		router.AccessLog(slog.Default()),
 		router.SecurityHeaders(router.DefaultSecurityHeaders()),
 	)
 
-	api := app.Group("/api/v1")
-	api.API(http.MethodGet, "/users/{id}", showUser)
-	api.API(http.MethodPost, "/users", createUser)
+	apiGroup := application.Group("/api/v1")
+	apiGroup.API(http.MethodGet, "/users/{id}", showUser)
+	apiGroup.API(http.MethodPost, "/users", createUser)
 
-	app.MVC(http.MethodGet, "/users/{id}", showUser)
-	app.Auto(http.MethodGet, "/smart/users/{id}", showUser)
-	app.MVC(http.MethodPost, "/users", createUser)
+	application.MVC(http.MethodGet, "/users/{id}", showUser)
+	application.Auto(http.MethodGet, "/smart/users/{id}", showUser)
+	application.MVC(http.MethodPost, "/users", createUser)
 
-	app.Static("/assets", os.DirFS("example/static"), router.StaticOptions{
+	application.Static("/assets", os.DirFS("example/static"), router.StaticOptions{
 		CacheControl: "public, max-age=3600",
 	})
 
 	log.Println("listening on http://localhost:3000")
-	log.Fatal(app.Run(":3000"))
+	log.Fatal(application.Run(":3000"))
 }
 
-func showUser(ctx *router.Context) error {
-	user, exists := users[ctx.Param("id")]
-	if !exists {
+func showUser(context *router.Context) error {
+	userObject, userExists := userDatabase[context.PathParameter("id")]
+	if !userExists {
 		return router.NewHTTPError(http.StatusNotFound, "User not found", nil)
 	}
 
 	templateName := "user.html"
-	if ctx.IsHTMX() {
+	if context.IsHTMX() {
 		templateName = "user-card.html"
 	}
-	return ctx.Respond(http.StatusOK, templateName, user)
+	return context.Respond(http.StatusOK, templateName, userObject)
 }
 
-func createUser(ctx *router.Context) error {
-	var input CreateUserRequest
-	if err := ctx.Bind(&input); err != nil {
-		return err
+func createUser(context *router.Context) error {
+	var createRequest CreateUserRequest
+	if bindError := context.Bind(&createRequest); bindError != nil {
+		return bindError
 	}
 
-	user := User{
+	userObject := User{
 		ID:    "usr-002",
-		Name:  input.Name,
-		Email: input.Email,
+		Name:  createRequest.Name,
+		Email: createRequest.Email,
 	}
-	users[user.ID] = user
+	userDatabase[userObject.ID] = userObject
 
-	if ctx.Mode == router.ResponseHTML {
-		return ctx.Redirect(http.StatusSeeOther, "/users/"+user.ID)
+	if context.Mode == router.ResponseHTML {
+		return context.Redirect(http.StatusSeeOther, "/users/"+userObject.ID)
 	}
-	return ctx.Respond(http.StatusCreated, "user.html", user)
+	return context.Respond(http.StatusCreated, "user.html", userObject)
 }

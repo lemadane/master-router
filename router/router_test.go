@@ -13,246 +13,246 @@ import (
 
 type testRenderer struct{}
 
-func (testRenderer) Render(w io.Writer, templateName string, data any) error {
-	_, err := io.WriteString(w, templateName+":"+data.(map[string]string)["name"])
-	return err
+func (testRenderer) Render(writer io.Writer, templateName string, data any) error {
+	_, writeError := io.WriteString(writer, templateName+":"+data.(map[string]string)["name"])
+	return writeError
 }
 
 func newTestRouter() *Router {
-	config := DefaultConfig()
-	config.Renderer = testRenderer{}
-	config.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
-	return New(config)
+	configuration := DefaultConfig()
+	configuration.Renderer = testRenderer{}
+	configuration.Logger = slog.New(slog.NewTextHandler(io.Discard, nil))
+	return New(configuration)
 }
 
-func TestAPIMVCAndAutoResponses(t *testing.T) {
-	r := newTestRouter()
-	handler := func(ctx *Context) error {
-		return ctx.Respond(http.StatusOK, "users/show", map[string]string{"name": "Lemuel"})
+func TestAPIMVCAndAutoResponses(testRunner *testing.T) {
+	router := newTestRouter()
+	handler := func(context *Context) error {
+		return context.Respond(http.StatusOK, "users/show", map[string]string{"name": "Lemuel"})
 	}
 
-	r.API(http.MethodGet, "/api/users/{id}", handler)
-	r.MVC(http.MethodGet, "/users/{id}", handler)
-	r.Auto(http.MethodGet, "/smart/users/{id}", handler)
+	router.API(http.MethodGet, "/api/users/{id}", handler)
+	router.MVC(http.MethodGet, "/users/{id}", handler)
+	router.Auto(http.MethodGet, "/smart/users/{id}", handler)
 
-	api := performRequest(r, http.MethodGet, "/api/users/1", "application/json", "")
-	if api.Code != http.StatusOK {
-		t.Fatalf("API status = %d", api.Code)
+	apiResponse := performRequest(router, http.MethodGet, "/api/users/1", "application/json", "")
+	if apiResponse.Code != http.StatusOK {
+		testRunner.Fatalf("API status = %d", apiResponse.Code)
 	}
-	var body map[string]string
-	if err := json.Unmarshal(api.Body.Bytes(), &body); err != nil {
-		t.Fatal(err)
+	var responseBody map[string]string
+	if unmarshalError := json.Unmarshal(apiResponse.Body.Bytes(), &responseBody); unmarshalError != nil {
+		testRunner.Fatal(unmarshalError)
 	}
-	if body["name"] != "Lemuel" {
-		t.Fatalf("unexpected API body: %v", body)
-	}
-
-	mvc := performRequest(r, http.MethodGet, "/users/1", "text/html", "")
-	if got := mvc.Body.String(); got != "users/show:Lemuel" {
-		t.Fatalf("MVC body = %q", got)
+	if responseBody["name"] != "Lemuel" {
+		testRunner.Fatalf("unexpected API body: %v", responseBody)
 	}
 
-	auto := performRequest(r, http.MethodGet, "/smart/users/1", "application/json", "")
-	if contentType := auto.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
-		t.Fatalf("Auto Content-Type = %q", contentType)
+	mvcResponse := performRequest(router, http.MethodGet, "/users/1", "text/html", "")
+	if actualOutput := mvcResponse.Body.String(); actualOutput != "users/show:Lemuel" {
+		testRunner.Fatalf("MVC body = %q", actualOutput)
+	}
+
+	autoResponse := performRequest(router, http.MethodGet, "/smart/users/1", "application/json", "")
+	if contentType := autoResponse.Header().Get("Content-Type"); !strings.HasPrefix(contentType, "application/json") {
+		testRunner.Fatalf("Auto Content-Type = %q", contentType)
 	}
 }
 
-func TestMethodNotAllowedIncludesAllow(t *testing.T) {
-	r := newTestRouter()
-	r.API(http.MethodGet, "/users/{id}", func(ctx *Context) error {
-		return ctx.NoContent(http.StatusNoContent)
+func TestMethodNotAllowedIncludesAllow(testRunner *testing.T) {
+	router := newTestRouter()
+	router.API(http.MethodGet, "/users/{id}", func(context *Context) error {
+		return context.NoContent(http.StatusNoContent)
 	})
-	r.API(http.MethodPost, "/users/{id}", func(ctx *Context) error {
-		return ctx.NoContent(http.StatusNoContent)
+	router.API(http.MethodPost, "/users/{id}", func(context *Context) error {
+		return context.NoContent(http.StatusNoContent)
 	})
 
-	recorder := performRequest(r, http.MethodDelete, "/users/1", "application/json", "")
-	if recorder.Code != http.StatusMethodNotAllowed {
-		t.Fatalf("status = %d", recorder.Code)
+	responseRecorder := performRequest(router, http.MethodDelete, "/users/1", "application/json", "")
+	if responseRecorder.Code != http.StatusMethodNotAllowed {
+		testRunner.Fatalf("status = %d", responseRecorder.Code)
 	}
-	allow := recorder.Header().Get("Allow")
-	for _, expected := range []string{"GET", "HEAD", "POST"} {
-		if !strings.Contains(allow, expected) {
-			t.Fatalf("Allow header %q does not contain %s", allow, expected)
+	allowHeader := responseRecorder.Header().Get("Allow")
+	for _, expectedMethod := range []string{"GET", "HEAD", "POST"} {
+		if !strings.Contains(allowHeader, expectedMethod) {
+			testRunner.Fatalf("Allow header %q does not contain %s", allowHeader, expectedMethod)
 		}
 	}
 }
 
-func TestTrailingSlashRedirect(t *testing.T) {
-	r := newTestRouter()
-	r.MVC(http.MethodGet, "/users", func(ctx *Context) error {
-		return ctx.Text(http.StatusOK, "users")
+func TestTrailingSlashRedirect(testRunner *testing.T) {
+	router := newTestRouter()
+	router.MVC(http.MethodGet, "/users", func(context *Context) error {
+		return context.Text(http.StatusOK, "users")
 	})
 
-	recorder := performRequest(r, http.MethodGet, "/users/?page=2", "text/html", "")
-	if recorder.Code != http.StatusPermanentRedirect {
-		t.Fatalf("status = %d", recorder.Code)
+	responseRecorder := performRequest(router, http.MethodGet, "/users/?page=2", "text/html", "")
+	if responseRecorder.Code != http.StatusPermanentRedirect {
+		testRunner.Fatalf("status = %d", responseRecorder.Code)
 	}
-	if location := recorder.Header().Get("Location"); location != "/users?page=2" {
-		t.Fatalf("Location = %q", location)
+	if locationHeader := responseRecorder.Header().Get("Location"); locationHeader != "/users?page=2" {
+		testRunner.Fatalf("Location = %q", locationHeader)
 	}
 }
 
-func TestMiddlewareOrder(t *testing.T) {
-	r := newTestRouter()
-	var order []string
-	named := func(name string) Middleware {
-		return func(next http.Handler) http.Handler {
-			return http.HandlerFunc(func(w http.ResponseWriter, req *http.Request) {
-				order = append(order, name+"-before")
-				next.ServeHTTP(w, req)
-				order = append(order, name+"-after")
+func TestMiddlewareOrder(testRunner *testing.T) {
+	router := newTestRouter()
+	var executionOrder []string
+	namedMiddleware := func(middlewareName string) Middleware {
+		return func(nextHandler http.Handler) http.Handler {
+			return http.HandlerFunc(func(writer http.ResponseWriter, request *http.Request) {
+				executionOrder = append(executionOrder, middlewareName+"-before")
+				nextHandler.ServeHTTP(writer, request)
+				executionOrder = append(executionOrder, middlewareName+"-after")
 			})
 		}
 	}
 
-	r.Use(named("global"))
-	group := r.Group("/admin", named("group"))
-	group.MVC(http.MethodGet, "/dashboard", func(ctx *Context) error {
-		order = append(order, "handler")
-		return ctx.NoContent(http.StatusNoContent)
-	}, named("route"))
+	router.Use(namedMiddleware("global"))
+	routerGroup := router.Group("/admin", namedMiddleware("group"))
+	routerGroup.MVC(http.MethodGet, "/dashboard", func(context *Context) error {
+		executionOrder = append(executionOrder, "handler")
+		return context.NoContent(http.StatusNoContent)
+	}, namedMiddleware("route"))
 
-	recorder := performRequest(r, http.MethodGet, "/admin/dashboard", "text/html", "")
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("status = %d", recorder.Code)
+	responseRecorder := performRequest(router, http.MethodGet, "/admin/dashboard", "text/html", "")
+	if responseRecorder.Code != http.StatusNoContent {
+		testRunner.Fatalf("status = %d", responseRecorder.Code)
 	}
 
-	expected := "global-before,group-before,route-before,handler,route-after,group-after,global-after"
-	if got := strings.Join(order, ","); got != expected {
-		t.Fatalf("middleware order = %s", got)
+	expectedOrder := "global-before,group-before,route-before,handler,route-after,group-after,global-after"
+	if actualOutput := strings.Join(executionOrder, ","); actualOutput != expectedOrder {
+		testRunner.Fatalf("middleware order = %s", actualOutput)
 	}
 }
 
-func TestJSONBindingAndValidation(t *testing.T) {
-	type request struct {
+func TestJSONBindingAndValidation(testRunner *testing.T) {
+	type userRegistrationRequest struct {
 		Name  string `json:"name" validate:"required,min=3,max=20"`
 		Email string `json:"email" validate:"required,email"`
 	}
 
-	r := newTestRouter()
-	r.API(http.MethodPost, "/users", func(ctx *Context) error {
-		var input request
-		if err := ctx.Bind(&input); err != nil {
-			return err
+	router := newTestRouter()
+	router.API(http.MethodPost, "/users", func(context *Context) error {
+		var registrationInput userRegistrationRequest
+		if bindError := context.Bind(&registrationInput); bindError != nil {
+			return bindError
 		}
-		return ctx.JSON(http.StatusCreated, input)
+		return context.JSON(http.StatusCreated, registrationInput)
 	})
 
-	invalid := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(`{"name":"A","email":"bad"}`))
-	invalid.Header.Set("Content-Type", "application/json")
-	invalid.Header.Set("Accept", "application/json")
-	invalidRecorder := httptest.NewRecorder()
-	r.ServeHTTP(invalidRecorder, invalid)
-	if invalidRecorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("invalid status = %d, body=%s", invalidRecorder.Code, invalidRecorder.Body.String())
+	invalidRequest := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(`{"name":"A","email":"bad"}`))
+	invalidRequest.Header.Set("Content-Type", "application/json")
+	invalidRequest.Header.Set("Accept", "application/json")
+	invalidResponseRecorder := httptest.NewRecorder()
+	router.ServeHTTP(invalidResponseRecorder, invalidRequest)
+	if invalidResponseRecorder.Code != http.StatusUnprocessableEntity {
+		testRunner.Fatalf("invalid status = %d, body=%s", invalidResponseRecorder.Code, invalidResponseRecorder.Body.String())
 	}
 
-	valid := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(`{"name":"Lemuel","email":"lemuel@example.com"}`))
-	valid.Header.Set("Content-Type", "application/json")
-	valid.Header.Set("Accept", "application/json")
-	validRecorder := httptest.NewRecorder()
-	r.ServeHTTP(validRecorder, valid)
-	if validRecorder.Code != http.StatusCreated {
-		t.Fatalf("valid status = %d, body=%s", validRecorder.Code, validRecorder.Body.String())
+	validRequest := httptest.NewRequest(http.MethodPost, "/users", strings.NewReader(`{"name":"Lemuel","email":"lemuel@example.com"}`))
+	validRequest.Header.Set("Content-Type", "application/json")
+	validRequest.Header.Set("Accept", "application/json")
+	validResponseRecorder := httptest.NewRecorder()
+	router.ServeHTTP(validResponseRecorder, validRequest)
+	if validResponseRecorder.Code != http.StatusCreated {
+		testRunner.Fatalf("valid status = %d, body=%s", validResponseRecorder.Code, validResponseRecorder.Body.String())
 	}
 }
 
-func TestSecurityHeaders(t *testing.T) {
-	r := newTestRouter()
-	r.Use(SecurityHeaders(DefaultSecurityHeaders()))
-	r.MVC(http.MethodGet, "/", func(ctx *Context) error {
-		return ctx.NoContent(http.StatusNoContent)
+func TestSecurityHeaders(testRunner *testing.T) {
+	router := newTestRouter()
+	router.Use(SecurityHeaders(DefaultSecurityHeaders()))
+	router.MVC(http.MethodGet, "/", func(context *Context) error {
+		return context.NoContent(http.StatusNoContent)
 	})
 
-	recorder := performRequest(r, http.MethodGet, "/", "text/html", "")
-	if recorder.Header().Get("X-Content-Type-Options") != "nosniff" {
-		t.Fatal("missing nosniff header")
+	responseRecorder := performRequest(router, http.MethodGet, "/", "text/html", "")
+	if responseRecorder.Header().Get("X-Content-Type-Options") != "nosniff" {
+		testRunner.Fatal("missing nosniff header")
 	}
-	if recorder.Header().Get("X-Frame-Options") != "DENY" {
-		t.Fatal("missing frame protection")
+	if responseRecorder.Header().Get("X-Frame-Options") != "DENY" {
+		testRunner.Fatal("missing frame protection")
 	}
 }
 
-func TestPanicRecovery(t *testing.T) {
-	r := newTestRouter()
-	r.API(http.MethodGet, "/panic", func(ctx *Context) error {
+func TestPanicRecovery(testRunner *testing.T) {
+	router := newTestRouter()
+	router.API(http.MethodGet, "/panic", func(context *Context) error {
 		panic("boom")
 	})
 
-	recorder := performRequest(r, http.MethodGet, "/panic", "application/json", "")
-	if recorder.Code != http.StatusInternalServerError {
-		t.Fatalf("status = %d", recorder.Code)
+	responseRecorder := performRequest(router, http.MethodGet, "/panic", "application/json", "")
+	if responseRecorder.Code != http.StatusInternalServerError {
+		testRunner.Fatalf("status = %d", responseRecorder.Code)
 	}
 }
 
-func TestStaticFilesWithoutDirectoryListing(t *testing.T) {
-	r := newTestRouter()
-	files := fstest.MapFS{
+func TestStaticFilesWithoutDirectoryListing(testRunner *testing.T) {
+	router := newTestRouter()
+	mockFiles := fstest.MapFS{
 		"app.css":         {Data: []byte("body{}")},
 		"docs/readme":     {Data: []byte("hello")},
 		"site/index.html": {Data: []byte("index")},
 	}
-	r.Static("/assets", files, StaticOptions{CacheControl: "public, max-age=60"})
+	router.Static("/assets", mockFiles, StaticOptions{CacheControl: "public, max-age=60"})
 
-	file := performRequest(r, http.MethodGet, "/assets/app.css", "text/css", "")
-	if file.Code != http.StatusOK || file.Body.String() != "body{}" {
-		t.Fatalf("file response = %d %q", file.Code, file.Body.String())
+	fileResponse := performRequest(router, http.MethodGet, "/assets/app.css", "text/css", "")
+	if fileResponse.Code != http.StatusOK || fileResponse.Body.String() != "body{}" {
+		testRunner.Fatalf("file response = %d %q", fileResponse.Code, fileResponse.Body.String())
 	}
-	if file.Header().Get("Cache-Control") != "public, max-age=60" {
-		t.Fatal("missing cache-control")
-	}
-
-	directory := performRequest(r, http.MethodGet, "/assets/docs", "text/html", "")
-	if directory.Code == http.StatusOK {
-		t.Fatalf("directory listing should be disabled: %s", directory.Body.String())
+	if fileResponse.Header().Get("Cache-Control") != "public, max-age=60" {
+		testRunner.Fatal("missing cache-control")
 	}
 
-	index := performRequest(r, http.MethodGet, "/assets/site", "text/html", "")
-	if index.Code != http.StatusOK || index.Body.String() != "index" {
-		t.Fatalf("index response = %d %q", index.Code, index.Body.String())
+	directoryResponse := performRequest(router, http.MethodGet, "/assets/docs", "text/html", "")
+	if directoryResponse.Code == http.StatusOK {
+		testRunner.Fatalf("directory listing should be disabled: %s", directoryResponse.Body.String())
+	}
+
+	indexResponse := performRequest(router, http.MethodGet, "/assets/site", "text/html", "")
+	if indexResponse.Code != http.StatusOK || indexResponse.Body.String() != "index" {
+		testRunner.Fatalf("index response = %d %q", indexResponse.Code, indexResponse.Body.String())
 	}
 }
 
-func performRequest(handler http.Handler, method, target, accept, body string) *httptest.ResponseRecorder {
-	request := httptest.NewRequest(method, target, strings.NewReader(body))
-	if accept != "" {
-		request.Header.Set("Accept", accept)
+func performRequest(requestHandler http.Handler, httpMethod, targetURL, acceptHeader, requestBody string) *httptest.ResponseRecorder {
+	httpRequest := httptest.NewRequest(httpMethod, targetURL, strings.NewReader(requestBody))
+	if acceptHeader != "" {
+		httpRequest.Header.Set("Accept", acceptHeader)
 	}
-	recorder := httptest.NewRecorder()
-	handler.ServeHTTP(recorder, request)
-	return recorder
+	responseRecorder := httptest.NewRecorder()
+	requestHandler.ServeHTTP(responseRecorder, httpRequest)
+	return responseRecorder
 }
 
-func TestSmartTrailingSlash(t *testing.T) {
+func TestSmartTrailingSlash(testRunner *testing.T) {
 	// 1. SlashAppend static files test
-	config := DefaultConfig()
-	config.TrailingSlashPolicy = SlashAppend
-	r := New(config)
-	files := fstest.MapFS{
+	configuration := DefaultConfig()
+	configuration.TrailingSlashPolicy = SlashAppend
+	router := New(configuration)
+	mockFiles := fstest.MapFS{
 		"app.css": {Data: []byte("body{}")},
 	}
-	r.Static("/assets", files, StaticOptions{})
+	router.Static("/assets", mockFiles, StaticOptions{})
 
 	// Under SlashAppend, requesting a file /assets/app.css should NOT redirect to /assets/app.css/
-	recorder := performRequest(r, http.MethodGet, "/assets/app.css", "text/css", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK under SlashAppend for file, got %d (Location=%q)", recorder.Code, recorder.Header().Get("Location"))
+	responseRecorder := performRequest(router, http.MethodGet, "/assets/app.css", "text/css", "")
+	if responseRecorder.Code != http.StatusOK {
+		testRunner.Fatalf("expected 200 OK under SlashAppend for file, got %d (Location=%q)", responseRecorder.Code, responseRecorder.Header().Get("Location"))
 	}
-	if recorder.Body.String() != "body{}" {
-		t.Fatalf("expected 'body{}', got %q", recorder.Body.String())
+	if responseRecorder.Body.String() != "body{}" {
+		testRunner.Fatalf("expected 'body{}', got %q", responseRecorder.Body.String())
 	}
 
 	// 2. Non-existent route redirect avoidance test
 	// Requesting /non-existent (SlashAppend) or /non-existent/ (SlashRemove) should not redirect to the other since neither route exists
-	recorder = performRequest(r, http.MethodGet, "/non-existent", "text/html", "")
-	if recorder.Code == http.StatusPermanentRedirect {
-		t.Fatalf("expected no redirect for non-existent route, got %d", recorder.Code)
+	responseRecorder = performRequest(router, http.MethodGet, "/non-existent", "text/html", "")
+	if responseRecorder.Code == http.StatusPermanentRedirect {
+		testRunner.Fatalf("expected no redirect for non-existent route, got %d", responseRecorder.Code)
 	}
 }
 
-func TestNestedStructValidation(t *testing.T) {
+func TestNestedStructValidation(testRunner *testing.T) {
 	type Child struct {
 		Name string `json:"name" validate:"required,min=3"`
 	}
@@ -261,147 +261,147 @@ func TestNestedStructValidation(t *testing.T) {
 		Map      map[string]Child `json:"map"`
 	}
 
-	r := newTestRouter()
-	r.API(http.MethodPost, "/validate", func(ctx *Context) error {
-		var input Parent
-		if err := ctx.Bind(&input); err != nil {
-			return err
+	router := newTestRouter()
+	router.API(http.MethodPost, "/validate", func(context *Context) error {
+		var parentInput Parent
+		if bindError := context.Bind(&parentInput); bindError != nil {
+			return bindError
 		}
-		return ctx.JSON(http.StatusOK, input)
+		return context.JSON(http.StatusOK, parentInput)
 	})
 
 	// Invalid input: Child name is too short
-	body := `{"children":[{"name":"A"}], "map":{"key":{"name":"B"}}}`
-	request := httptest.NewRequest(http.MethodPost, "/validate", strings.NewReader(body))
-	request.Header.Set("Content-Type", "application/json")
-	recorder := httptest.NewRecorder()
-	r.ServeHTTP(recorder, request)
-	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 Unprocessable Entity, got %d", recorder.Code)
+	requestBody := `{"children":[{"name":"A"}], "map":{"key":{"name":"B"}}}`
+	httpRequest := httptest.NewRequest(http.MethodPost, "/validate", strings.NewReader(requestBody))
+	httpRequest.Header.Set("Content-Type", "application/json")
+	responseRecorder := httptest.NewRecorder()
+	router.ServeHTTP(responseRecorder, httpRequest)
+	if responseRecorder.Code != http.StatusUnprocessableEntity {
+		testRunner.Fatalf("expected 422 Unprocessable Entity, got %d", responseRecorder.Code)
 	}
 
-	var httpErr errorEnvelope
-	if err := json.Unmarshal(recorder.Body.Bytes(), &httpErr); err != nil {
-		t.Fatal(err)
+	var httpError errorEnvelope
+	if unmarshalError := json.Unmarshal(responseRecorder.Body.Bytes(), &httpError); unmarshalError != nil {
+		testRunner.Fatal(unmarshalError)
 	}
-	if httpErr.Error.Fields["children[0].name"] != "must be at least 3" {
-		t.Fatalf("expected error on children[0].name, got: %v", httpErr.Error.Fields)
+	if httpError.Error.Fields["children[0].name"] != "must be at least 3" {
+		testRunner.Fatalf("expected error on children[0].name, got: %v", httpError.Error.Fields)
 	}
-	if httpErr.Error.Fields["map[key].name"] != "must be at least 3" {
-		t.Fatalf("expected error on map[key].name, got: %v", httpErr.Error.Fields)
+	if httpError.Error.Fields["map[key].name"] != "must be at least 3" {
+		testRunner.Fatalf("expected error on map[key].name, got: %v", httpError.Error.Fields)
 	}
 }
 
-func TestBindParams(t *testing.T) {
-	type Params struct {
+func TestBindParams(testRunner *testing.T) {
+	type PathParameters struct {
 		ID   int64  `param:"id" validate:"required,min=10"`
 		Role string `param:"role" validate:"required,oneof=admin staff"`
 	}
 
-	r := newTestRouter()
-	r.API(http.MethodGet, "/users/{id}/roles/{role}", func(ctx *Context) error {
-		var p Params
-		if err := ctx.BindParams(&p); err != nil {
-			return err
+	router := newTestRouter()
+	router.API(http.MethodGet, "/users/{id}/roles/{role}", func(context *Context) error {
+		var pathParameters PathParameters
+		if bindError := context.BindPathParameters(&pathParameters); bindError != nil {
+			return bindError
 		}
-		return ctx.JSON(http.StatusOK, p)
+		return context.JSON(http.StatusOK, pathParameters)
 	})
 
 	// Valid params
-	recorder := performRequest(r, http.MethodGet, "/users/15/roles/admin", "application/json", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d, body=%s", recorder.Code, recorder.Body.String())
+	responseRecorder := performRequest(router, http.MethodGet, "/users/15/roles/admin", "application/json", "")
+	if responseRecorder.Code != http.StatusOK {
+		testRunner.Fatalf("expected 200 OK, got %d, body=%s", responseRecorder.Code, responseRecorder.Body.String())
 	}
-	var res Params
-	if err := json.Unmarshal(recorder.Body.Bytes(), &res); err != nil {
-		t.Fatal(err)
+	var parsedResponse PathParameters
+	if unmarshalError := json.Unmarshal(responseRecorder.Body.Bytes(), &parsedResponse); unmarshalError != nil {
+		testRunner.Fatal(unmarshalError)
 	}
-	if res.ID != 15 || res.Role != "admin" {
-		t.Fatalf("expected ID=15, Role=admin, got %+v", res)
+	if parsedResponse.ID != 15 || parsedResponse.Role != "admin" {
+		testRunner.Fatalf("expected ID=15, Role=admin, got %+v", parsedResponse)
 	}
 
 	// Invalid params: ID is too small, Role is invalid
-	recorder = performRequest(r, http.MethodGet, "/users/5/roles/other", "application/json", "")
-	if recorder.Code != http.StatusUnprocessableEntity {
-		t.Fatalf("expected 422 Unprocessable Entity, got %d", recorder.Code)
+	responseRecorder = performRequest(router, http.MethodGet, "/users/5/roles/other", "application/json", "")
+	if responseRecorder.Code != http.StatusUnprocessableEntity {
+		testRunner.Fatalf("expected 422 Unprocessable Entity, got %d", responseRecorder.Code)
 	}
 }
 
-func TestHTMXHelpers(t *testing.T) {
-	r := newTestRouter()
-	r.API(http.MethodGet, "/htmx", func(ctx *Context) error {
-		ctx.IsHTMX()
-		ctx.IsBoostedHTMX()
-		ctx.HXTrigger("event1")
-		ctx.HXRefresh()
-		ctx.HXPushURL("/new-url")
-		ctx.HXReplaceURL("/replace-url")
-		ctx.HXReswap("outerHTML")
-		ctx.HXRetarget("#div")
-		ctx.HXReselect("#content")
-		ctx.HXLocation("/loc")
-		return ctx.NoContent(http.StatusNoContent)
+func TestHTMXHelpers(testRunner *testing.T) {
+	router := newTestRouter()
+	router.API(http.MethodGet, "/htmx", func(context *Context) error {
+		context.IsHTMX()
+		context.IsBoostedHTMX()
+		context.HXTrigger("event1")
+		context.HXRefresh()
+		context.HXPushURL("/new-url")
+		context.HXReplaceURL("/replace-url")
+		context.HXReswap("outerHTML")
+		context.HXRetarget("#div")
+		context.HXReselect("#content")
+		context.HXLocation("/loc")
+		return context.NoContent(http.StatusNoContent)
 	})
 
-	recorder := performRequest(r, http.MethodGet, "/htmx", "application/json", "")
-	if recorder.Code != http.StatusNoContent {
-		t.Fatalf("expected 204 NoContent, got %d", recorder.Code)
+	responseRecorder := performRequest(router, http.MethodGet, "/htmx", "application/json", "")
+	if responseRecorder.Code != http.StatusNoContent {
+		testRunner.Fatalf("expected 204 NoContent, got %d", responseRecorder.Code)
 	}
 
-	h := recorder.Header()
-	vary := strings.Join(h["Vary"], ", ")
-	if !strings.Contains(vary, "HX-Request") || !strings.Contains(vary, "HX-Boosted") {
-		t.Fatalf("missing Vary headers: %s", vary)
+	responseHeaders := responseRecorder.Header()
+	varyHeader := strings.Join(responseHeaders["Vary"], ", ")
+	if !strings.Contains(varyHeader, "HX-Request") || !strings.Contains(varyHeader, "HX-Boosted") {
+		testRunner.Fatalf("missing Vary headers: %s", varyHeader)
 	}
-	if h.Get("HX-Trigger") != "event1" {
-		t.Fatalf("HX-Trigger = %q", h.Get("HX-Trigger"))
+	if responseHeaders.Get("HX-Trigger") != "event1" {
+		testRunner.Fatalf("HX-Trigger = %q", responseHeaders.Get("HX-Trigger"))
 	}
-	if h.Get("HX-Refresh") != "true" {
-		t.Fatalf("HX-Refresh = %q", h.Get("HX-Refresh"))
+	if responseHeaders.Get("HX-Refresh") != "true" {
+		testRunner.Fatalf("HX-Refresh = %q", responseHeaders.Get("HX-Refresh"))
 	}
-	if h.Get("HX-Push-Url") != "/new-url" {
-		t.Fatalf("HX-Push-Url = %q", h.Get("HX-Push-Url"))
+	if responseHeaders.Get("HX-Push-Url") != "/new-url" {
+		testRunner.Fatalf("HX-Push-Url = %q", responseHeaders.Get("HX-Push-Url"))
 	}
-	if h.Get("HX-Replace-Url") != "/replace-url" {
-		t.Fatalf("HX-Replace-Url = %q", h.Get("HX-Replace-Url"))
+	if responseHeaders.Get("HX-Replace-Url") != "/replace-url" {
+		testRunner.Fatalf("HX-Replace-Url = %q", responseHeaders.Get("HX-Replace-Url"))
 	}
-	if h.Get("HX-Reswap") != "outerHTML" {
-		t.Fatalf("HX-Reswap = %q", h.Get("HX-Reswap"))
+	if responseHeaders.Get("HX-Reswap") != "outerHTML" {
+		testRunner.Fatalf("HX-Reswap = %q", responseHeaders.Get("HX-Reswap"))
 	}
-	if h.Get("HX-Retarget") != "#div" {
-		t.Fatalf("HX-Retarget = %q", h.Get("HX-Retarget"))
+	if responseHeaders.Get("HX-Retarget") != "#div" {
+		testRunner.Fatalf("HX-Retarget = %q", responseHeaders.Get("HX-Retarget"))
 	}
-	if h.Get("HX-Reselect") != "#content" {
-		t.Fatalf("HX-Reselect = %q", h.Get("HX-Reselect"))
+	if responseHeaders.Get("HX-Reselect") != "#content" {
+		testRunner.Fatalf("HX-Reselect = %q", responseHeaders.Get("HX-Reselect"))
 	}
-	if h.Get("HX-Location") != "/loc" {
-		t.Fatalf("HX-Location = %q", h.Get("HX-Location"))
+	if responseHeaders.Get("HX-Location") != "/loc" {
+		testRunner.Fatalf("HX-Location = %q", responseHeaders.Get("HX-Location"))
 	}
 }
 
-func TestSlicePointersBinding(t *testing.T) {
-	type Query struct {
+func TestSlicePointersBinding(testRunner *testing.T) {
+	type QueryParameters struct {
 		IDs []*int `query:"ids"`
 	}
 
-	r := newTestRouter()
-	r.API(http.MethodGet, "/bind-slice-pointers", func(ctx *Context) error {
-		var q Query
-		if err := ctx.BindQuery(&q); err != nil {
-			return err
+	router := newTestRouter()
+	router.API(http.MethodGet, "/bind-slice-pointers", func(context *Context) error {
+		var queryParameters QueryParameters
+		if bindError := context.BindQuery(&queryParameters); bindError != nil {
+			return bindError
 		}
-		return ctx.JSON(http.StatusOK, q)
+		return context.JSON(http.StatusOK, queryParameters)
 	})
 
-	recorder := performRequest(r, http.MethodGet, "/bind-slice-pointers?ids=10&ids=20", "application/json", "")
-	if recorder.Code != http.StatusOK {
-		t.Fatalf("expected 200 OK, got %d, body=%s", recorder.Code, recorder.Body.String())
+	responseRecorder := performRequest(router, http.MethodGet, "/bind-slice-pointers?ids=10&ids=20", "application/json", "")
+	if responseRecorder.Code != http.StatusOK {
+		testRunner.Fatalf("expected 200 OK, got %d, body=%s", responseRecorder.Code, responseRecorder.Body.String())
 	}
-	var res Query
-	if err := json.Unmarshal(recorder.Body.Bytes(), &res); err != nil {
-		t.Fatal(err)
+	var parsedResponse QueryParameters
+	if unmarshalError := json.Unmarshal(responseRecorder.Body.Bytes(), &parsedResponse); unmarshalError != nil {
+		testRunner.Fatal(unmarshalError)
 	}
-	if len(res.IDs) != 2 || *res.IDs[0] != 10 || *res.IDs[1] != 20 {
-		t.Fatalf("expected [10, 20], got %+v", res)
+	if len(parsedResponse.IDs) != 2 || *parsedResponse.IDs[0] != 10 || *parsedResponse.IDs[1] != 20 {
+		testRunner.Fatalf("expected [10, 20], got %+v", parsedResponse)
 	}
 }

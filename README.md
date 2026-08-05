@@ -47,37 +47,37 @@ type User struct {
 }
 
 func main() {
-    config := router.DefaultConfig()
-    config.Renderer = myPTEGoRenderer
-    config.ErrorView = "errors/http"
+    configuration := router.DefaultConfig()
+    configuration.Renderer = myPTEGoRenderer
+    configuration.ErrorView = "errors/http"
 
-    app := router.New(config)
-    app.Use(
+    application := router.New(configuration)
+    application.Use(
         router.RequestID("X-Request-ID"),
-        router.AccessLog(config.Logger),
+        router.AccessLog(configuration.Logger),
         router.SecurityHeaders(router.DefaultSecurityHeaders()),
     )
 
-    api := app.Group("/api/v1")
-    api.API(http.MethodGet, "/users/{id}", showUser)
+    apiGroup := application.Group("/api/v1")
+    apiGroup.API(http.MethodGet, "/users/{id}", showUser)
 
-    app.MVC(http.MethodGet, "/users/{id}", showUser)
-    app.Auto(http.MethodGet, "/smart/users/{id}", showUser)
+    application.MVC(http.MethodGet, "/users/{id}", showUser)
+    application.Auto(http.MethodGet, "/smart/users/{id}", showUser)
 
-    if err := app.Run(":3000"); err != nil {
-        panic(err)
+    if runError := application.Run(":3000"); runError != nil {
+        panic(runError)
     }
 }
 
-func showUser(ctx *router.Context) error {
-    user := User{ID: ctx.Param("id"), Name: "Lemuel"}
+func showUser(context *router.Context) error {
+    userObject := User{ID: context.PathParameter("id"), Name: "Lemuel"}
 
     templateName := "users/show"
-    if ctx.IsHTMX() {
+    if context.IsHTMX() {
         templateName = "users/card"
     }
 
-    return ctx.Respond(http.StatusOK, templateName, user)
+    return context.Respond(http.StatusOK, templateName, userObject)
 }
 ```
 
@@ -113,22 +113,22 @@ func (adapter PTEGoAdapter) Render(
     templateName string,
     data any,
 ) error {
-    output, err := adapter.Engine.RenderString(templateName, data)
-    if err != nil {
-        return err
+    output, renderError := adapter.Engine.RenderString(templateName, data)
+    if renderError != nil {
+        return renderError
     }
 
-    _, err = io.WriteString(writer, output)
-    return err
+    _, writeError := io.WriteString(writer, output)
+    return writeError
 }
 ```
 
 Then configure the router:
 
 ```go
-config := router.DefaultConfig()
-config.Renderer = PTEGoAdapter{Engine: pteEngine}
-app := router.New(config)
+configuration := router.DefaultConfig()
+configuration.Renderer = PTEGoAdapter{Engine: pteEngine}
+application := router.New(configuration)
 ```
 
 ## Response modes
@@ -136,23 +136,23 @@ app := router.New(config)
 ### REST API
 
 ```go
-app.API(http.MethodGet, "/api/users/{id}", showUser)
+application.API(http.MethodGet, "/api/users/{id}", showUser)
 ```
 
-`ctx.Respond(...)` returns JSON.
+`context.Respond(...)` returns JSON.
 
 ### MVC/PTEGo
 
 ```go
-app.MVC(http.MethodGet, "/users/{id}", showUser)
+application.MVC(http.MethodGet, "/users/{id}", showUser)
 ```
 
-`ctx.Respond(...)` renders the template.
+`context.Respond(...)` renders the template.
 
 ### Automatic negotiation
 
 ```go
-app.Auto(http.MethodGet, "/smart/users/{id}", showUser)
+application.Auto(http.MethodGet, "/smart/users/{id}", showUser)
 ```
 
 - `Accept: application/json` returns JSON.
@@ -167,21 +167,21 @@ Separate `/api/...` and MVC URLs are still recommended for public APIs because t
 
 ```go
 type CreateUserRequest struct {
-    Name string `json:"name" form:"name" validate:"required,min=3,max=80"`
+    Name  string `json:"name" form:"name" validate:"required,min=3,max=80"`
     Email string `json:"email" form:"email" validate:"required,email"`
-    Role string `json:"role" form:"role" validate:"required,oneof=admin staff customer"`
+    Role  string `json:"role" form:"role" validate:"required,oneof=admin staff customer"`
 }
 
-func createUser(ctx *router.Context) error {
-    var request CreateUserRequest
-    if err := ctx.Bind(&request); err != nil {
-        return err
+func createUser(context *router.Context) error {
+    var createUserRequest CreateUserRequest
+    if bindError := context.Bind(&createUserRequest); bindError != nil {
+        return bindError
     }
 
-    return ctx.Respond(
+    return context.Respond(
         http.StatusCreated,
         "users/show",
-        request,
+        createUserRequest,
     )
 }
 ```
@@ -199,20 +199,20 @@ Supported validation rules:
 
 ### Path Parameter Binding
 
-You can also bind path parameters directly into a struct using `BindParams` with the `param` tag:
+You can also bind path parameters directly into a struct using `BindPathParameters` with the `param` tag:
 
 ```go
-type UserParams struct {
+type UserPathParameters struct {
     ID   int64  `param:"id" validate:"required,min=1"`
     Role string `param:"role" validate:"required,oneof=admin staff"`
 }
 
-func showUserRole(ctx *router.Context) error {
-    var params UserParams
-    if err := ctx.BindParams(&params); err != nil {
-        return err
+func showUserRole(context *router.Context) error {
+    var userPathParameters UserPathParameters
+    if bindError := context.BindPathParameters(&userPathParameters); bindError != nil {
+        return bindError
     }
-    return ctx.JSON(http.StatusOK, params)
+    return context.JSON(http.StatusOK, userPathParameters)
 }
 ```
 
@@ -222,22 +222,22 @@ A different validator can be integrated by implementing:
 
 ```go
 type Validator interface {
-    Validate(value any) error
+    Validate(targetValue any) error
 }
 ```
 
 ## Route and middleware groups
 
 ```go
-admin := app.Group(
+adminGroup := application.Group(
     "/admin",
     authenticate,
     requireAdmin,
 )
 
-settings := admin.Group("/settings", auditChanges)
+settingsGroup := adminGroup.Group("/settings", auditChanges)
 
-settings.MVC(
+settingsGroup.MVC(
     http.MethodGet,
     "/profile",
     showProfile,
@@ -270,12 +270,12 @@ API routes receive a JSON error envelope. MVC routes render `Config.ErrorView` w
 ## Static files
 
 ```go
-app.Static(
+application.Static(
     "/assets",
     os.DirFS("public"),
     router.StaticOptions{
         CacheControl: "public, max-age=3600",
-        IndexFile: "index.html",
+        IndexFile:    "index.html",
     },
 )
 ```
@@ -285,13 +285,13 @@ Directory listing is disabled unless `AllowDirectoryListing` is explicitly set t
 ## Security headers
 
 ```go
-security := router.DefaultSecurityHeaders()
-security.ContentSecurityPolicy =
+securityConfig := router.DefaultSecurityHeaders()
+securityConfig.ContentSecurityPolicy =
     "default-src 'self'; " +
     "script-src 'self'; " +
     "style-src 'self'"
 
-app.Use(router.SecurityHeaders(security))
+application.Use(router.SecurityHeaders(securityConfig))
 ```
 
 The default does not set a Content Security Policy because the correct policy depends on how PTEGo, HTMX, AlpineJS, and assets are loaded. Configure it deliberately rather than using an unsafe or application-breaking universal value.
@@ -303,39 +303,39 @@ HSTS is emitted only for TLS requests unless `ForceHSTS` is enabled. Authenticat
 To support interactive web applications, the router includes first-class HTMX capabilities:
 
 ### Automatic Cache Vary
-Calling `ctx.IsHTMX()` or `ctx.IsBoostedHTMX()` automatically injects the `Vary: HX-Request` or `Vary: HX-Boosted` response headers to ensure caches partition HTML fragments from full page renders.
+Calling `context.IsHTMX()` or `context.IsBoostedHTMX()` automatically injects the `Vary: HX-Request` or `Vary: HX-Boosted` response headers to ensure caches partition HTML fragments from full page renders.
 
 ### HTMX Response Headers
 You can trigger frontend behavior directly from your Go handler using dedicated helper methods:
 
 ```go
-func myHandler(ctx *router.Context) error {
+func myHandler(context *router.Context) error {
     // Trigger client-side events
-    ctx.HXTrigger("refreshData")
+    context.HXTrigger("refreshData")
     
     // Trigger events with data
-    ctx.HXTriggerJSON(map[string]string{"showMessage": "Save successful"})
+    context.HXTriggerJSON(map[string]string{"showMessage": "Save successful"})
 
     // Instruct browser to do a full page refresh
-    ctx.HXRefresh()
+    context.HXRefresh()
 
     // Redirect client-side
-    ctx.HXLocation("/dashboard")
+    context.HXLocation("/dashboard")
 
     // Push/replace client-side URLs
-    ctx.HXPushURL("/new-path")
+    context.HXPushURL("/new-path")
 
     // Specify how the swap occurs
-    ctx.HXReswap("outerHTML")
+    context.HXReswap("outerHTML")
 
-    return ctx.NoContent(http.StatusNoContent)
+    return context.NoContent(http.StatusNoContent)
 }
 ```
 
 ## Trailing-slash policy
 
 ```go
-config.TrailingSlashPolicy = router.SlashRemove
+configuration.TrailingSlashPolicy = router.SlashRemove
 ```
 
 Available policies:
@@ -349,16 +349,16 @@ Redirects preserve query strings and use HTTP 308 by default so the HTTP method 
 ## Graceful server shutdown
 
 ```go
-if err := app.Run(":3000"); err != nil {
-    log.Fatal(err)
+if runError := application.Run(":3000"); runError != nil {
+    log.Fatal(runError)
 }
 ```
 
 `Run` listens for SIGINT and SIGTERM. For application-controlled shutdown, use `Serve`:
 
 ```go
-server := app.NewServer(":3000")
-err := app.Serve(applicationContext, server)
+httpServer := application.NewServer(":3000")
+serveError := application.Serve(applicationContext, httpServer)
 ```
 
 ## Tests

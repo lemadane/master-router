@@ -9,55 +9,55 @@ import (
 	"syscall"
 )
 
-func (r *Router) NewServer(address string) *http.Server {
+func (router *Router) NewServer(serverAddress string) *http.Server {
 	return &http.Server{
-		Addr:              address,
-		Handler:           r,
-		ReadTimeout:       r.config.ReadTimeout,
-		ReadHeaderTimeout: r.config.ReadHeaderTimeout,
-		WriteTimeout:      r.config.WriteTimeout,
-		IdleTimeout:       r.config.IdleTimeout,
-		MaxHeaderBytes:    r.config.MaxHeaderBytes,
+		Addr:              serverAddress,
+		Handler:           router,
+		ReadTimeout:       router.config.ReadTimeout,
+		ReadHeaderTimeout: router.config.ReadHeaderTimeout,
+		WriteTimeout:      router.config.WriteTimeout,
+		IdleTimeout:       router.config.IdleTimeout,
+		MaxHeaderBytes:    router.config.MaxHeaderBytes,
 	}
 }
 
-// Serve starts server and gracefully shuts it down when ctx is cancelled.
-func (r *Router) Serve(ctx context.Context, server *http.Server) error {
-	if server == nil {
+// Serve starts server and gracefully shuts it down when signalContext is cancelled.
+func (router *Router) Serve(signalContext context.Context, httpServer *http.Server) error {
+	if httpServer == nil {
 		return errors.New("router: server cannot be nil")
 	}
-	if server.Handler == nil {
-		server.Handler = r
+	if httpServer.Handler == nil {
+		httpServer.Handler = router
 	}
 
-	serveErrors := make(chan error, 1)
+	serveErrorChannel := make(chan error, 1)
 	go func() {
-		err := server.ListenAndServe()
-		if err != nil && !errors.Is(err, http.ErrServerClosed) {
-			serveErrors <- err
+		serveError := httpServer.ListenAndServe()
+		if serveError != nil && !errors.Is(serveError, http.ErrServerClosed) {
+			serveErrorChannel <- serveError
 			return
 		}
-		serveErrors <- nil
+		serveErrorChannel <- nil
 	}()
 
 	select {
-	case err := <-serveErrors:
-		return err
-	case <-ctx.Done():
-		shutdownContext, cancel := context.WithTimeout(context.Background(), r.config.ShutdownTimeout)
-		defer cancel()
+	case serveError := <-serveErrorChannel:
+		return serveError
+	case <-signalContext.Done():
+		shutdownContext, cancelShutdownContext := context.WithTimeout(context.Background(), router.config.ShutdownTimeout)
+		defer cancelShutdownContext()
 
-		if err := server.Shutdown(shutdownContext); err != nil {
-			_ = server.Close()
-			return err
+		if shutdownError := httpServer.Shutdown(shutdownContext); shutdownError != nil {
+			_ = httpServer.Close()
+			return shutdownError
 		}
-		return <-serveErrors
+		return <-serveErrorChannel
 	}
 }
 
 // Run is a convenience method that listens for SIGINT and SIGTERM.
-func (r *Router) Run(address string) error {
-	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	defer stop()
-	return r.Serve(ctx, r.NewServer(address))
+func (router *Router) Run(serverAddress string) error {
+	signalContext, stopSignalNotification := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stopSignalNotification()
+	return router.Serve(signalContext, router.NewServer(serverAddress))
 }
